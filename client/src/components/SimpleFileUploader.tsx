@@ -33,13 +33,16 @@ export function SimpleFileUploader({
   const [uploadComplete, setUploadComplete] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const fileSizeLimit = maxFileSize >= 1024 ** 3
+    ? `${maxFileSize / 1024 ** 3} GB`
+    : `${Math.round(maxFileSize / 1024 ** 2)} MB`;
 
   const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
 
     if (file.size > maxFileSize) {
-      setError(`"${file.name}" exceeds the ${Math.round(maxFileSize / 1024 / 1024)} MB limit. Choose a smaller file.`);
+      setError(`"${file.name}" exceeds the ${fileSizeLimit} limit. Choose a smaller file.`);
       e.target.value = "";
       return;
     }
@@ -164,7 +167,7 @@ export function SimpleFileUploader({
                   Click to select a file
                 </p>
                 <p className="text-xs text-muted-foreground">
-                  Max file size: {Math.round(maxFileSize / 1024 / 1024)}MB
+                  Max file size: {fileSizeLimit}
                 </p>
                 <input
                   ref={fileInputRef}

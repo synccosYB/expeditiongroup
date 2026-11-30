@@ -7,6 +7,7 @@ import { registerClientRetainerRoutes } from "./client-retainers";
 import { BillingConflict, getInvoiceBalance, getInvoiceAmounts, storedCents } from "./client-retainer-service";
 import { backfillPaidInvoice, postCustomerDeposit, recordCustomerPayments, removeCustomerDeposit } from "./customer-payments";
 import { clientRetainersAccountCode } from "@shared/client-retainers";
+import { MAX_PROJECT_DOCUMENT_BYTES } from "@shared/document-uploads";
 import { readProjectDocument } from "./ai-document-context";
 import { invoiceUpdateSchema } from "./invoice-validation";
 import { registerCheckwriterRoutes } from "./checkwriter";
@@ -3614,11 +3615,17 @@ export async function registerRoutes(
         return res.status(404).json({ message: "Client not found" });
       }
 
-      const { category = "other", fileName, fileSize } = req.body;
+      const { category = "other", fileSize } = req.body;
+      const fileSizeNum = typeof fileSize === "number" ? fileSize : Number(fileSize ?? 0);
+      if (!Number.isSafeInteger(fileSizeNum) || fileSizeNum < 0) {
+        return res.status(400).json({ message: "Invalid file size" });
+      }
+      if (fileSizeNum > MAX_PROJECT_DOCUMENT_BYTES) {
+        return res.status(413).json({ message: "File exceeds the 1 GB upload limit" });
+      }
 
       // Check storage limit
       const currentUsage = await storage.getUserStorageUsage(req.session.userId!);
-      const fileSizeNum = typeof fileSize === 'number' ? fileSize : parseInt(fileSize as string, 10) || 0;
       console.log(`[Storage Check] User: ${req.session.userId}, Current Usage: ${currentUsage}, File Size: ${fileSizeNum}, Limit: ${STORAGE_LIMIT_BYTES}`);
       if (currentUsage + fileSizeNum > STORAGE_LIMIT_BYTES) {
         console.log(`[Storage Check] EXCEEDED - Total would be: ${currentUsage + fileSizeNum}`);
