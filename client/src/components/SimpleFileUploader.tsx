@@ -1,5 +1,6 @@
 import { useState, useRef } from "react";
 import type { ReactNode } from "react";
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
 import { AlertCircle, Mail, Phone, Upload, Loader2, CheckCircle, X } from "lucide-react";
@@ -38,7 +39,8 @@ export function SimpleFileUploader({
     if (!file) return;
 
     if (file.size > maxFileSize) {
-      setError(`File size exceeds ${Math.round(maxFileSize / 1024 / 1024)}MB limit`);
+      setError(`"${file.name}" exceeds the ${Math.round(maxFileSize / 1024 / 1024)} MB limit. Choose a smaller file.`);
+      e.target.value = "";
       return;
     }
 
@@ -207,11 +209,13 @@ export function SimpleFileUploader({
                     </p>
                   </div>
                 )}
-
-                {error && (
-                  <p className="text-sm text-destructive">{error}</p>
-                )}
               </div>
+            )}
+            {error && (
+              <Alert variant="destructive">
+                <AlertCircle aria-hidden="true" className="h-4 w-4" />
+                <AlertDescription>{error}</AlertDescription>
+              </Alert>
             )}
           </div>
 
