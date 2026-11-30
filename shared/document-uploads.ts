@@ -1,0 +1,1 @@
+export const MAX_PROJECT_DOCUMENT_BYTES = 1024 ** 3;

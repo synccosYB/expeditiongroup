@@ -1,5 +1,6 @@
 import { useState, useRef } from "react";
 import type { ReactNode } from "react";
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
 import { AlertCircle, Mail, Phone, Upload, Loader2, CheckCircle, X } from "lucide-react";
@@ -32,13 +33,17 @@ export function SimpleFileUploader({
   const [uploadComplete, setUploadComplete] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const fileSizeLimit = maxFileSize >= 1024 ** 3
+    ? `${maxFileSize / 1024 ** 3} GB`
+    : `${Math.round(maxFileSize / 1024 ** 2)} MB`;
 
   const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
 
     if (file.size > maxFileSize) {
-      setError(`File size exceeds ${Math.round(maxFileSize / 1024 / 1024)}MB limit`);
+      setError(`"${file.name}" exceeds the ${fileSizeLimit} limit. Choose a smaller file.`);
+      e.target.value = "";
       return;
     }
 
@@ -162,7 +167,7 @@ export function SimpleFileUploader({
                   Click to select a file
                 </p>
                 <p className="text-xs text-muted-foreground">
-                  Max file size: {Math.round(maxFileSize / 1024 / 1024)}MB
+                  Max file size: {fileSizeLimit}
                 </p>
                 <input
                   ref={fileInputRef}
@@ -207,11 +212,13 @@ export function SimpleFileUploader({
                     </p>
                   </div>
                 )}
-
-                {error && (
-                  <p className="text-sm text-destructive">{error}</p>
-                )}
               </div>
+            )}
+            {error && (
+              <Alert variant="destructive">
+                <AlertCircle aria-hidden="true" className="h-4 w-4" />
+                <AlertDescription>{error}</AlertDescription>
+              </Alert>
             )}
           </div>
 

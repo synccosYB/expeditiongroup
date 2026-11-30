@@ -56,6 +56,7 @@ import { SimpleFileUploader } from "@/components/SimpleFileUploader";
 import { ObjectUploader } from "@/components/ObjectUploader";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest, queryClient } from "@/lib/queryClient";
+import { MAX_PROJECT_DOCUMENT_BYTES } from "@shared/document-uploads";
 import type { Folder as FolderType, Document as DocumentType } from "@shared/schema";
 
 interface DocumentManagerProps {
@@ -110,6 +111,7 @@ export function DocumentManager({
 }: DocumentManagerProps) {
   const { toast } = useToast();
   const basePath = `/api/${entityType}s/${entityId}`;
+  const maxFileSize = entityType === "project" ? MAX_PROJECT_DOCUMENT_BYTES : undefined;
 
   const [selectedFolderId, setSelectedFolderId] = useState<number | null>(null);
   const [viewingDocument, setViewingDocument] = useState<DocumentType | null>(null);
@@ -346,6 +348,7 @@ export function DocumentManager({
           </Button>
           <ObjectUploader
             maxNumberOfFiles={20}
+            maxFileSize={maxFileSize}
             autoProceed={false}
             showStagingStep={true}
             folders={folders.map((f) => ({ id: f.id, name: f.name }))}
@@ -373,7 +376,7 @@ export function DocumentManager({
                   error.code = "STORAGE_LIMIT_EXCEEDED";
                   throw error;
                 }
-                throw new Error("Failed to get upload URL");
+                throw new Error(errorData.message || "Failed to get upload URL");
               }
               const data = await res.json();
               bulkUploadPathsRef.current.set(fileId, {
@@ -672,6 +675,7 @@ export function DocumentManager({
               <div>
                 <label className="text-sm font-medium mb-2 block">Select File</label>
                 <SimpleFileUploader
+                  maxFileSize={maxFileSize}
                   onGetUploadParameters={async (file) => {
                     const fileType = file?.type || "application/octet-stream";
                     const res = await fetch(`${basePath}/documents/upload`, {
@@ -687,7 +691,7 @@ export function DocumentManager({
                         error.code = "STORAGE_LIMIT_EXCEEDED";
                         throw error;
                       }
-                      throw new Error("Failed to get upload URL");
+                      throw new Error(errorData.message || "Failed to get upload URL");
                     }
                     const data = await res.json();
                     pendingUploadRef.current = { path: data.objectPath, size: file?.size || null, type: fileType };
