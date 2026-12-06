@@ -133,7 +133,7 @@ export default function Invoices() {
   }
 
   return (
-    <div className="space-y-6">
+    <div className="invoice-workspace-page space-y-6">
       <div className="flex items-center justify-between gap-4 flex-wrap">
         <div>
           <h1 className="text-2xl font-semibold">Invoices</h1>
@@ -165,11 +165,11 @@ export default function Invoices() {
         {[{label:"Total invoiced",value:stats?.totalInvoiced,filter:"all"},{label:"Paid",value:stats?.totalPaid,filter:"paid"},{label:"Unpaid",value:stats?.totalUnpaid,filter:"unpaid"},{label:"Unbilled estimate",value:stats?.totalUnbilled,filter:"all"}].map(metric=><button key={metric.label} onClick={()=>setStatusFilter(metric.filter)} className="text-left focus-visible:ring-2 focus-visible:ring-ring"><div className="text-xl font-semibold tabular-nums">{formatCurrency(metric.value || 0)}</div><div className="text-sm text-muted-foreground">{metric.label}</div></button>)}
       </div>
 
-      <Card>
-        <CardHeader>
+      <Card className="invoice-workspace-list">
+        <CardHeader className="shrink-0">
           <CardTitle>Invoice List</CardTitle>
         </CardHeader>
-        <CardContent className="p-0">
+        <CardContent className="invoice-workspace-content px-4 pb-4 md:px-5 md:pb-5">
           {filteredInvoices.length === 0 ? (
             <div className="text-center py-8 text-muted-foreground" data-testid="empty-state-invoices">
               <FileText className="h-12 w-12 mx-auto mb-4 opacity-50" />
