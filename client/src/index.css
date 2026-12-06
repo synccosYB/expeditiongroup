@@ -610,6 +610,55 @@ body:has([data-state="open"][role="dialog"]) .sdx-widget-btn {
 @media (max-width: 1100px) { .workspace-split { grid-template-columns: minmax(0,1fr); } .workspace-detail { border-left: 0; border-top: 1px solid hsl(var(--border)); } }
 @media (max-width: 767px) { .workspace-rail { display: none; } .workspace-metrics { grid-template-columns: repeat(2,minmax(0,1fr)); } }
 
+/* Size the invoice list against its available workspace, including the open sidebar. */
+.invoice-workspace-content { container-type: inline-size; }
+.invoice-workspace-content .workspace-split { grid-template-columns: minmax(0, 1fr); }
+.invoice-workspace-content .workspace-detail { border-left: 0; border-top: 1px solid hsl(var(--border)); }
+
+@container (min-width: 860px) {
+  .invoice-workspace-content .workspace-split { grid-template-columns: minmax(0, 1fr) clamp(230px, 26cqw, 300px); }
+  .invoice-workspace-content .workspace-detail { border-top: 0; border-left: 1px solid hsl(var(--border)); }
+}
+
+@media (min-width: 1000px) and (min-height: 700px) {
+  .workspace-page:has(> .invoice-workspace-page) { height: 100%; }
+  .invoice-workspace-page { display: flex; flex-direction: column; height: 100%; }
+  .invoice-workspace-page > :not(.invoice-workspace-list) { flex-shrink: 0; }
+  .invoice-workspace-list,
+  .invoice-workspace-content { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+
+  .invoice-workspace-content .workspace-split { flex: 1; min-height: 0; grid-template-rows: minmax(0, 1fr) auto; }
+  .invoice-workspace-content .workspace-split > :first-child { display: flex; flex-direction: column; min-height: 0; }
+  .invoice-workspace-content .table-scroll-wrapper { flex: 1; min-height: 0; overflow: auto; }
+  .invoice-workspace-content thead th { position: sticky; top: 0; z-index: 1; background: hsl(var(--muted)); }
+  .invoice-workspace-content .workspace-pagination { flex-shrink: 0; }
+  .invoice-workspace-content .workspace-detail { min-height: 0; overflow: hidden; padding: 12px 16px; gap: 8px; }
+  .invoice-workspace-content .workspace-detail > :not(dl) { flex-shrink: 0; }
+  .invoice-workspace-content .workspace-detail dl { min-height: 0; overflow: auto; gap: 6px 12px; }
+
+  @container (min-width: 860px) {
+    .invoice-workspace-content .workspace-split { grid-template-rows: minmax(0, 1fr); }
+    .invoice-workspace-content .workspace-detail { padding: 20px; gap: 20px; }
+    .invoice-workspace-content .workspace-detail dl { gap: 16px 12px; }
+  }
+
+  @container (max-width: 859px) {
+    .invoice-workspace-content .workspace-detail {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      align-items: center;
+      max-height: 210px;
+    }
+    .invoice-workspace-content .workspace-detail dl {
+      grid-column: 1 / -1;
+      grid-row: 2;
+      grid-template-columns: repeat(2, max-content minmax(0, 1fr));
+      align-items: baseline;
+    }
+    .invoice-workspace-content .workspace-detail > a { grid-area: 1 / 2; margin-top: 0; }
+  }
+}
+
 /* Overview uses one grid so the table and preview share their lower edge. */
 .workspace-overview { grid-template-columns: minmax(0, 1fr) 320px; }
 .workspace-overview > [data-orientation="horizontal"] { min-height: 360px; }
