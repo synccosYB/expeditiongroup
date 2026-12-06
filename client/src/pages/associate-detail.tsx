@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 import { AssociateTypeBadge, StatusBadge } from "@/components/status-badge";
 import { DashboardSkeleton } from "@/components/loading-skeleton";
+import { MunicipalChecklistDefaults } from "@/components/municipal-checklist-defaults";
 import { DocumentManager } from "@/components/DocumentManager";
 import { queryClient } from "@/lib/queryClient";
 import type { Associate, Project, Task, Folder as FolderType, Document as DocumentType } from "@shared/schema";
@@ -48,6 +49,11 @@ export default function AssociateDetail() {
     enabled: !!associateId,
   });
 
+  const { data: associates } = useQuery<Associate[]>({
+    queryKey: ["/api/associates"],
+    enabled: !!associate && (associate.type === "municipality" || associate.parentAssociateId != null),
+  });
+
   if (isLoading) {
     return <DashboardSkeleton />;
   }
@@ -66,6 +72,8 @@ export default function AssociateDetail() {
   const pendingTasks = associate.tasks?.filter(t => t.status !== "done" && t.status !== "cancelled") || [];
   const completedTasks = associate.tasks?.filter(t => t.status === "done") || [];
   const linkedProjects = associate.projects || [];
+  const parent = associates?.find((item) => item.id === associate.parentAssociateId);
+  const departments = associates?.filter((item) => item.parentAssociateId === associate.id);
 
   return (
     <div className="space-y-6">
@@ -97,6 +105,12 @@ export default function AssociateDetail() {
             <CardTitle className="text-lg">Contact Information</CardTitle>
           </CardHeader>
           <CardContent className="space-y-4">
+            {parent && (
+              <div>
+                <p className="text-xs text-muted-foreground mb-1">Parent Municipality</p>
+                <Link href={`/associates/${parent.id}`} className="text-sm underline">{parent.name}</Link>
+              </div>
+            )}
             {associate.email && (
               <div className="flex items-center gap-3">
                 <Mail className="h-4 w-4 text-muted-foreground" />
@@ -136,7 +150,30 @@ export default function AssociateDetail() {
           </CardContent>
         </Card>
 
-        <div className="lg:col-span-2">
+        <div className="lg:col-span-2 space-y-6">
+          {associate.type === "municipality" && (
+            <>
+              <Card>
+                <CardHeader><CardTitle className="text-lg">Departments</CardTitle></CardHeader>
+                <CardContent>
+                  {departments?.length ? (
+                    <ul className="space-y-2">
+                      {departments.map((department) => (
+                        <li key={department.id}>
+                          <Link className="text-sm underline" href={`/associates/${department.id}`}>{department.name}</Link>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <p className="text-sm text-muted-foreground">
+                      {departments ? "No departments linked yet." : "Loading departments…"}
+                    </p>
+                  )}
+                </CardContent>
+              </Card>
+              <MunicipalChecklistDefaults municipalityId={associate.id} />
+            </>
+          )}
           <Tabs defaultValue="tasks" className="w-full">
             <TabsList className="grid w-full grid-cols-3" data-testid="tabs-associate-sections">
               <TabsTrigger value="tasks" data-testid="tab-tasks">

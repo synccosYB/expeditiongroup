@@ -113,6 +113,8 @@ export function AssociateTypeBadge({ type }: { type: string }) {
     architect: "Architect",
     surveyor: "Surveyor",
     village_contact: "Village Contact",
+    municipality: "Municipality",
+    dob_contact: "Building Department Contact",
     consultant: "Consultant",
   };
 

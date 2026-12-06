@@ -15,9 +15,11 @@ import {
   uniqueIndex,
   uuid,
   date,
+  type AnyPgColumn,
 } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
+import { permitTypeSchema } from "./municipal-permits";
 import { checkSignatureSchema } from "./checkwriter";
 
 // Enums
@@ -31,7 +33,7 @@ export const taskPriorityEnum = pgEnum("task_priority", ["low", "normal", "high"
 export const projectStatusEnum = pgEnum("project_status", ["intake", "in_progress", "waiting_on_client", "with_dob", "completed", "on_hold", "cancelled", "archived"]);
 export const projectTypeEnum = pgEnum("project_type", ["violation_removal", "permit", "co", "blue_roof", "survey", "other"]);
 export const projectPriorityEnum = pgEnum("project_priority", ["low", "normal", "high", "urgent"]);
-export const associateTypeEnum = pgEnum("associate_type", ["engineer", "architect", "surveyor", "lawyer", "contractor", "dob_contact", "village_contact", "consultant", "other"]);
+export const associateTypeEnum = pgEnum("associate_type", ["engineer", "architect", "surveyor", "lawyer", "contractor", "dob_contact", "village_contact", "consultant", "other", "municipality"]);
 export const documentCategoryEnum = pgEnum("document_category", ["plan", "permit", "survey", "dob_letter", "correspondence", "legal", "photo", "inspection", "other"]);
 export const reminderChannelEnum = pgEnum("reminder_channel", ["email", "sms", "whatsapp"]);
 export const reminderStatusEnum = pgEnum("reminder_status", ["pending", "sent", "failed", "cancelled", "done", "postponed"]);
@@ -178,6 +180,8 @@ export const projects = pgTable("projects", {
   jurisdiction: varchar("jurisdiction", { length: 255 }),
   jurisdictionAddress: text("jurisdiction_address"),
   municipality: varchar("municipality", { length: 255 }),
+  municipalityId: integer("municipality_id").references((): AnyPgColumn => associates.id),
+  permitType: varchar("permit_type", { length: 100 }),
   jobType: projectTypeEnum("job_type").default("other"),
   status: projectStatusEnum("status").default("intake").notNull(),
   priority: projectPriorityEnum("priority").default("normal"),
@@ -278,6 +282,7 @@ export const associates = pgTable("associates", {
   id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
   name: varchar("name", { length: 255 }).notNull(),
   type: associateTypeEnum("type").notNull(),
+  parentAssociateId: integer("parent_associate_id").references((): AnyPgColumn => associates.id),
   company: varchar("company", { length: 255 }),
   email: varchar("email", { length: 255 }),
   phone: varchar("phone", { length: 50 }),
@@ -345,16 +350,23 @@ export const checklistTemplates = pgTable("checklist_templates", {
   id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
   name: varchar("name", { length: 255 }).notNull(),
   description: text("description"),
+  municipalityId: integer("municipality_id").references(() => associates.id),
+  permitType: varchar("permit_type", { length: 100 }),
   items: jsonb("items").notNull().default([]),
   createdAt: timestamp("created_at").defaultNow(),
   updatedAt: timestamp("updated_at").defaultNow(),
-});
+}, (table) => [
+  check("checklist_templates_municipal_default_pair", sql`(${table.municipalityId} IS NULL) = (${table.permitType} IS NULL)`),
+  uniqueIndex("checklist_templates_municipal_default_idx")
+    .on(table.municipalityId, sql`lower(${table.permitType})`)
+    .where(sql`${table.municipalityId} IS NOT NULL`),
+]);
 
 // Checklist Instances table (per project)
 export const checklistInstances = pgTable("checklist_instances", {
   id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
   projectId: integer("project_id").notNull().references(() => projects.id, { onDelete: "cascade" }),
-  templateId: integer("template_id").references(() => checklistTemplates.id),
+  templateId: integer("template_id").references(() => checklistTemplates.id, { onDelete: "set null" }),
   name: varchar("name", { length: 255 }).notNull(),
   items: jsonb("items").notNull().default([]),
   createdAt: timestamp("created_at").defaultNow(),
@@ -1554,6 +1566,7 @@ const dateCoercion = z.preprocess((val) => {
 }, z.date().nullable().optional());
 
 export const insertProjectSchema = createInsertSchema(projects).omit({ id: true, createdAt: true, updatedAt: true }).extend({
+  permitType: permitTypeSchema.nullable().optional(),
   startDate: dateCoercion,
   targetEndDate: dateCoercion,
   actualEndDate: dateCoercion,
@@ -1600,7 +1613,13 @@ export const insertProjectAssociateSchema = createInsertSchema(projectAssociates
 export const insertFolderSchema = createInsertSchema(folders).omit({ id: true, createdAt: true, updatedAt: true });
 export const insertFolderTemplateSchema = createInsertSchema(folderTemplates).omit({ id: true, createdAt: true, updatedAt: true });
 export const insertDocumentSchema = createInsertSchema(documents).omit({ id: true, createdAt: true });
-export const insertChecklistTemplateSchema = createInsertSchema(checklistTemplates).omit({ id: true, createdAt: true, updatedAt: true });
+export const insertChecklistTemplateSchema = createInsertSchema(checklistTemplates).omit({
+  id: true,
+  createdAt: true,
+  updatedAt: true,
+}).extend({
+  permitType: permitTypeSchema.nullable().optional(),
+});
 export const insertChecklistInstanceSchema = createInsertSchema(checklistInstances).omit({ id: true, createdAt: true, updatedAt: true });
 export const insertTaskReminderSchema = createInsertSchema(taskReminders).omit({ id: true, createdAt: true, sentAt: true, errorMessage: true }).extend({
   scheduledAt: z.preprocess((val) => {
@@ -1686,7 +1705,7 @@ export type UpsertUser = typeof users.$inferInsert;
 export type User = typeof users.$inferSelect;
 export type InsertClient = z.infer<typeof insertClientSchema>;
 export type Client = typeof clients.$inferSelect;
-export type InsertProject = z.infer<typeof insertProjectSchema>;
+export type InsertProject = Omit<typeof projects.$inferInsert, "id" | "createdAt" | "updatedAt">;
 export type Project = typeof projects.$inferSelect;
 export type InsertTask = z.infer<typeof insertTaskSchema>;
 export type Task = typeof tasks.$inferSelect;
@@ -1696,7 +1715,7 @@ export type InsertTimeEntry = z.infer<typeof insertTimeEntrySchema>;
 export type TimeEntry = typeof timeEntries.$inferSelect;
 export type InsertTimeLog = z.infer<typeof insertTimeLogSchema>;
 export type TimeLog = typeof timeLogs.$inferSelect;
-export type InsertAssociate = z.infer<typeof insertAssociateSchema>;
+export type InsertAssociate = Omit<typeof associates.$inferInsert, "id" | "createdAt" | "updatedAt">;
 export type Associate = typeof associates.$inferSelect;
 export type InsertProjectAssociate = z.infer<typeof insertProjectAssociateSchema>;
 export type ProjectAssociate = typeof projectAssociates.$inferSelect;
@@ -1706,7 +1725,7 @@ export type InsertFolderTemplate = z.infer<typeof insertFolderTemplateSchema>;
 export type FolderTemplate = typeof folderTemplates.$inferSelect;
 export type InsertDocument = z.infer<typeof insertDocumentSchema>;
 export type Document = typeof documents.$inferSelect;
-export type InsertChecklistTemplate = z.infer<typeof insertChecklistTemplateSchema>;
+export type InsertChecklistTemplate = Omit<typeof checklistTemplates.$inferInsert, "id" | "createdAt" | "updatedAt">;
 export type ChecklistTemplate = typeof checklistTemplates.$inferSelect;
 export type InsertChecklistInstance = z.infer<typeof insertChecklistInstanceSchema>;
 export type ChecklistInstance = typeof checklistInstances.$inferSelect;

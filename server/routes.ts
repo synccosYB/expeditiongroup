@@ -14,6 +14,7 @@ import { registerCheckwriterRoutes } from "./checkwriter";
 import type { Express, Request } from "express";
 import type { Server } from "http";
 import { storage, db } from "./storage";
+import { MunicipalWorkflowError } from "./municipal-permits";
 import { setupAuth, isAuthenticated } from "./auth";
 import { sendWebhook } from "./webhook";
 import { z, ZodError } from "zod";
@@ -33,15 +34,18 @@ import { vendorRefunds, vendorCreditApplications, accounts, clients, projects, p
 import {
   insertClientSchema,
   insertProjectSchema,
+  type InsertProject,
   insertTaskSchema,
   insertNoteSchema,
   insertTimeLogSchema,
   insertTimeEntrySchema,
   insertAssociateSchema,
+  type InsertAssociate,
   insertProjectAssociateSchema,
   insertFolderSchema,
   insertDocumentSchema,
   insertChecklistTemplateSchema,
+  type InsertChecklistTemplate,
   insertChecklistInstanceSchema,
   insertNewsletterSubscriberSchema,
   insertTaskReminderSchema,
@@ -76,6 +80,11 @@ import {
 const updateClientSchema = insertClientSchema.partial();
 const updateProjectSchema = insertProjectSchema.partial();
 const updateTaskSchema = insertTaskSchema.partial();
+function databaseError(error: unknown): { code?: string; constraint?: string } {
+  const wrapped = error as { cause?: unknown };
+  return (wrapped?.cause ?? error ?? {}) as { code?: string; constraint?: string };
+}
+
 const updateAssociateSchema = insertAssociateSchema.partial();
 const updateTimeEntrySchema = insertTimeEntrySchema.partial();
 const updateFolderSchema = insertFolderSchema.partial();
@@ -914,13 +923,16 @@ export async function registerRoutes(
       if (user?.role !== "admin" && user?.role !== "super_admin") {
         return res.status(403).json({ message: "Forbidden" });
       }
-      const parsed = insertProjectSchema.parse(req.body);
+      const parsed = insertProjectSchema.parse(req.body) as InsertProject;
       const project = await storage.createProject(parsed);
       sendWebhook("project.created", { project }, { id: req.session.userId!, email: user?.email });
       res.status(201).json(project);
     } catch (error) {
       if (error instanceof ZodError) {
         return res.status(400).json({ message: "Invalid input", errors: error.errors });
+      }
+      if (error instanceof MunicipalWorkflowError) {
+        return res.status(400).json({ message: error.message });
       }
       console.error("Error creating project:", error);
       res.status(500).json({ message: "Failed to create project" });
@@ -946,6 +958,9 @@ export async function registerRoutes(
       }
       if ((error as { constraint?: string }).constraint === "client_retainers_project_owner_fk")
         return res.status(409).json({ message: "A project with a retainer cannot be moved to another client." });
+      if (error instanceof MunicipalWorkflowError) {
+        return res.status(400).json({ message: error.message });
+      }
       console.error("Error updating project:", error);
       res.status(500).json({ message: "Failed to update project" });
     }
@@ -1445,12 +1460,15 @@ export async function registerRoutes(
       if (user?.role !== "admin" && user?.role !== "super_admin") {
         return res.status(403).json({ message: "Forbidden" });
       }
-      const parsed = insertAssociateSchema.parse(req.body);
+      const parsed = insertAssociateSchema.parse(req.body) as InsertAssociate;
       const associate = await storage.createAssociate(parsed);
       res.status(201).json(associate);
     } catch (error) {
       if (error instanceof ZodError) {
         return res.status(400).json({ message: "Invalid input", errors: error.errors });
+      }
+      if (error instanceof MunicipalWorkflowError) {
+        return res.status(400).json({ message: error.message });
       }
       console.error("Error creating associate:", error);
       res.status(500).json({ message: "Failed to create associate" });
@@ -1473,6 +1491,9 @@ export async function registerRoutes(
       if (error instanceof ZodError) {
         return res.status(400).json({ message: "Invalid input", errors: error.errors });
       }
+      if (error instanceof MunicipalWorkflowError) {
+        return res.status(400).json({ message: error.message });
+      }
       console.error("Error updating associate:", error);
       res.status(500).json({ message: "Failed to update associate" });
     }
@@ -1490,6 +1511,9 @@ export async function registerRoutes(
       }
       res.status(204).send();
     } catch (error) {
+      if (databaseError(error).code === "23503") {
+        return res.status(409).json({ message: "This associate is still linked to other records." });
+      }
       console.error("Error deleting associate:", error);
       res.status(500).json({ message: "Failed to delete associate" });
     }
@@ -2252,12 +2276,18 @@ export async function registerRoutes(
       if (user?.role !== "admin" && user?.role !== "super_admin") {
         return res.status(403).json({ message: "Forbidden" });
       }
-      const parsed = insertChecklistTemplateSchema.parse(req.body);
+      const parsed = insertChecklistTemplateSchema.parse(req.body) as InsertChecklistTemplate;
       const template = await storage.createChecklistTemplate(parsed);
       res.status(201).json(template);
     } catch (error) {
       if (error instanceof ZodError) {
         return res.status(400).json({ message: "Invalid input", errors: error.errors });
+      }
+      if (error instanceof MunicipalWorkflowError) {
+        return res.status(400).json({ message: error.message });
+      }
+      if (databaseError(error).constraint === "checklist_templates_municipal_default_idx") {
+        return res.status(409).json({ message: "This municipality already has a default checklist for that permit type. Edit the existing checklist." });
       }
       console.error("Error creating checklist template:", error);
       res.status(500).json({ message: "Failed to create checklist template" });
@@ -2279,6 +2309,12 @@ export async function registerRoutes(
     } catch (error) {
       if (error instanceof ZodError) {
         return res.status(400).json({ message: "Invalid input", errors: error.errors });
+      }
+      if (error instanceof MunicipalWorkflowError) {
+        return res.status(400).json({ message: error.message });
+      }
+      if (databaseError(error).constraint === "checklist_templates_municipal_default_idx") {
+        return res.status(409).json({ message: "This municipality already has a default checklist for that permit type. Edit the existing checklist." });
       }
       console.error("Error updating checklist template:", error);
       res.status(500).json({ message: "Failed to update checklist template" });
