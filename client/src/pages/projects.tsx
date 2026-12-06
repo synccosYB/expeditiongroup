@@ -49,10 +49,11 @@ import { StatusBadge } from "@/components/status-badge";
 import { EmptyState } from "@/components/empty-state";
 import { ListSkeleton } from "@/components/loading-skeleton";
 import { useToast } from "@/hooks/use-toast";
-import { apiRequest, queryClient, invalidateDashboardQueries, LIST_PAGE_REFETCH_INTERVAL_MS } from "@/lib/queryClient";
+import { apiErrorMessage, apiRequest, queryClient, invalidateDashboardQueries, LIST_PAGE_REFETCH_INTERVAL_MS } from "@/lib/queryClient";
 import { isUnauthorizedError } from "@/lib/authUtils";
 import { parseLocalDate, formatDateForInput, parseLocalDateFromISO, formatLocalDate } from "@/lib/dateUtils";
-import type { Project, Client } from "@shared/schema";
+import type { Associate, ChecklistTemplate, Project, Client } from "@shared/schema";
+import { normalizePermitType, permitChecklistItemsSchema, permitTypeSuggestions } from "@shared/municipal-permits";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -80,6 +81,8 @@ const projectFormSchema = z.object({
   county: z.string().optional(),
   jurisdiction: z.string().optional(),
   jurisdictionAddress: z.string().optional(),
+  municipalityId: z.number().int().positive().nullable(),
+  permitType: z.string().max(100),
   status: z.enum(["intake", "in_progress", "waiting_on_client", "with_dob", "completed", "on_hold", "cancelled"]).default("intake"),
   startDate: z.string().optional(),
   targetEndDate: z.string().optional(),
@@ -190,6 +193,15 @@ export default function Projects() {
     refetchOnWindowFocus: "always",
   });
 
+  const { data: associates, isError: municipalityLoadError } = useQuery<Associate[]>({
+    queryKey: ["/api/associates"],
+    enabled: isDialogOpen,
+  });
+  const { data: templates, isError: checklistLoadError } = useQuery<ChecklistTemplate[]>({
+    queryKey: ["/api/checklist-templates"],
+    enabled: isDialogOpen,
+  });
+
   const form = useForm<ProjectFormData>({
     resolver: zodResolver(projectFormSchema),
     defaultValues: {
@@ -203,26 +215,45 @@ export default function Projects() {
       county: "",
       jurisdiction: "",
       jurisdictionAddress: "",
+      municipalityId: null,
+      permitType: "",
       status: "intake",
       startDate: "",
       targetEndDate: "",
     },
   });
 
+  const municipalities = (associates ?? []).filter((associate) => associate.type === "municipality")
+    .sort((left, right) => left.name.localeCompare(right.name));
+  const municipalityId = form.watch("municipalityId");
+  const permitType = normalizePermitType(form.watch("permitType")).toLowerCase();
+  const municipalDefaults = (templates ?? []).filter((template) => template.municipalityId === municipalityId
+    && template.permitType);
+  const matchedChecklist = municipalDefaults.find((template) => template.permitType?.toLowerCase() === permitType);
+  const previewItems = matchedChecklist ? permitChecklistItemsSchema.safeParse(matchedChecklist.items) : null;
+  const permitTypes = [
+    ...municipalDefaults.flatMap((template) => template.permitType ?? []),
+    ...permitTypeSuggestions.filter((type) => !municipalDefaults.some((template) =>
+      template.permitType?.toLowerCase() === type.toLowerCase())),
+  ];
+
   const createMutation = useMutation({
     mutationFn: async (data: ProjectFormData) => {
       const payload = {
         ...data,
+        permitType: normalizePermitType(data.permitType) || null,
         startDate: data.startDate ? parseLocalDate(data.startDate) : null,
         targetEndDate: data.targetEndDate ? parseLocalDate(data.targetEndDate) : null,
       };
-      return await apiRequest("POST", "/api/projects", payload);
+      const response = await apiRequest("POST", "/api/projects", payload);
+      return await response.json() as Project & { defaultChecklistId?: number };
     },
-    onSuccess: () => {
+    onSuccess: (project) => {
       invalidateDashboardQueries();
-      toast({ title: "Project created successfully" });
+      toast({ title: project.defaultChecklistId ? "Project created with its permit checklist" : "Project created successfully" });
       setIsDialogOpen(false);
       form.reset();
+      if (project.defaultChecklistId) setLocation(`/projects/${project.id}?tab=checklists`);
     },
     onError: (error) => {
       if (isUnauthorizedError(error)) {
@@ -238,7 +269,7 @@ export default function Projects() {
       }
       toast({
         title: "Error",
-        description: "Failed to create project",
+        description: apiErrorMessage(error),
         variant: "destructive",
       });
     },
@@ -248,6 +279,9 @@ export default function Projects() {
     mutationFn: async ({ id, data }: { id: number; data: ProjectFormData }) => {
       const payload = {
         ...data,
+        municipalityId: editingProject?.municipalityId == null && data.municipalityId == null
+          ? undefined : data.municipalityId,
+        permitType: normalizePermitType(data.permitType) || null,
         startDate: data.startDate ? parseLocalDate(data.startDate) : null,
         targetEndDate: data.targetEndDate ? parseLocalDate(data.targetEndDate) : null,
       };
@@ -274,7 +308,7 @@ export default function Projects() {
       }
       toast({
         title: "Error",
-        description: "Failed to update project",
+        description: apiErrorMessage(error),
         variant: "destructive",
       });
     },
@@ -383,7 +417,9 @@ export default function Projects() {
         zip: (project as any).zip || "",
         county: project.county || "",
         jurisdiction: (project as any).jurisdiction || "",
-        jurisdictionAddress: (project as any).jurisdictionAddress || "",
+        jurisdictionAddress: project.jurisdictionAddress || "",
+        municipalityId: project.municipalityId ?? null,
+        permitType: project.permitType ?? "",
         status: project.status === "archived" ? "on_hold" : project.status,
         startDate: formatDateForInput(project.startDate),
         targetEndDate: formatDateForInput(project.targetEndDate),
@@ -646,6 +682,58 @@ export default function Projects() {
                     )}
                   />
                 </div>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <FormField
+                    control={form.control}
+                    name="municipalityId"
+                    render={({ field }) => (
+                      <FormItem>
+                        <FormLabel>Municipality</FormLabel>
+                        <Select value={field.value?.toString() ?? "none"}
+                          onValueChange={(value) => field.onChange(value === "none" ? null : Number(value))}>
+                          <FormControl><SelectTrigger><SelectValue /></SelectTrigger></FormControl>
+                          <SelectContent>
+                            <SelectItem value="none">None selected</SelectItem>
+                            {municipalities.map((municipality) => (
+                              <SelectItem key={municipality.id} value={String(municipality.id)}>{municipality.name}</SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                        <FormMessage />
+                      </FormItem>
+                    )}
+                  />
+                  <FormField
+                    control={form.control}
+                    name="permitType"
+                    render={({ field }) => (
+                      <FormItem>
+                        <FormLabel>Permit Type</FormLabel>
+                        <FormControl><Input list="project-permit-types" maxLength={100} {...field} /></FormControl>
+                        <datalist id="project-permit-types">
+                          {permitTypes.map((type) => <option key={type} value={type} />)}
+                        </datalist>
+                        <FormMessage />
+                      </FormItem>
+                    )}
+                  />
+                </div>
+                {municipalityLoadError && <p role="alert" className="text-sm text-destructive">Could not load municipalities.</p>}
+                {!editingProject && municipalityId && permitType && (
+                  <div aria-live="polite" className="rounded-md border p-3 text-sm">
+                    {checklistLoadError ? "Could not load the checklist preview." : !templates ? "Loading checklist preview…" :
+                      matchedChecklist ? (
+                        <>
+                          <p className="font-medium">{matchedChecklist.name}</p>
+                          {previewItems?.success && (
+                            <ul className="mt-2 max-h-44 list-disc overflow-y-auto pl-5">
+                              {previewItems.data.map((item) => <li key={item.id}>{item.text}</li>)}
+                            </ul>
+                          )}
+                        </>
+                      ) : "No saved default for this municipality and permit type."}
+                  </div>
+                )}
                 <FormField
                   control={form.control}
                   name="status"

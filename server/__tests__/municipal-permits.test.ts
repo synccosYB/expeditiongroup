@@ -1,0 +1,112 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { PGlite } from "@electric-sql/pglite";
+import { drizzle } from "drizzle-orm/pglite";
+import { eq } from "drizzle-orm";
+import { getTableConfig } from "drizzle-orm/pg-core";
+import {
+  associates, checklistInstances, checklistTemplates, insertChecklistTemplateSchema,
+  insertProjectSchema, projects,
+} from "../../shared/schema";
+import { migrateMunicipalSchema } from "../municipal-schema";
+import {
+  createMunicipalAssociate, createPermitProject, createPermitTemplate,
+  updateMunicipalAssociate, updatePermitProject, updatePermitTemplate,
+} from "../municipal-permits";
+
+test("municipal workflows on an existing database", async (t) => {
+  const pg = new PGlite();
+  t.after(() => pg.close());
+  const database = drizzle(pg);
+  const serviceDb = database as unknown as Parameters<typeof createPermitProject>[0];
+
+  await pg.exec("CREATE TYPE associate_type AS ENUM ('engineer', 'village_contact')");
+  const newColumns = new Set(["parent_associate_id", "municipality_id", "permit_type"]);
+  for (const table of [associates, projects, checklistTemplates, checklistInstances]) {
+    const { name, columns } = getTableConfig(table);
+    const definitions = columns.filter((column) => !newColumns.has(column.name)).map((column) => {
+      if (column.primary) return '"id" integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY';
+      if (column.name === "type") return '"type" associate_type NOT NULL';
+      if (column.name === "template_id") return '"template_id" integer REFERENCES checklist_templates (id)';
+      const type = column.enumValues ? "text" : column.getSQLType();
+      const defaultValue = typeof column.default === "string" ? ` DEFAULT '${column.default}'` : "";
+      return `"${column.name}" ${type}${column.notNull ? " NOT NULL" : ""}${defaultValue}`;
+    });
+    await pg.exec(`CREATE TABLE "${name}" (${definitions.join(", ")})`);
+  }
+
+  await pg.exec(`
+    INSERT INTO projects (client_id, name, municipality) VALUES (1, 'Existing project', 'Legacy municipality');
+    INSERT INTO associates (name, type, email) VALUES ('Building Department', 'village_contact', 'building@example.test');
+    INSERT INTO checklist_templates (name, items) VALUES ('Legacy template', '[]');
+    INSERT INTO checklist_instances (project_id, template_id, name, items) VALUES (1, 1, 'Existing checklist', '[]');
+  `);
+  await migrateMunicipalSchema(serviceDb);
+  await migrateMunicipalSchema(serviceDb);
+
+  const ramapo = await createMunicipalAssociate(serviceDb, { name: "Town of Ramapo", type: "municipality" });
+  const other = await createMunicipalAssociate(serviceDb, { name: "Other Town", type: "municipality" });
+  const department = await updateMunicipalAssociate(serviceDb, 1, { parentAssociateId: ramapo.id });
+  assert.equal(department?.parentAssociateId, ramapo.id);
+  assert.equal(department?.email, "building@example.test");
+  const clerk = await createMunicipalAssociate(serviceDb, {
+    name: "Clerk's Office", type: "village_contact", parentAssociateId: ramapo.id,
+  });
+  assert.equal(clerk.parentAssociateId, ramapo.id);
+  await assert.rejects(updateMunicipalAssociate(serviceDb, ramapo.id, { parentAssociateId: other.id }), /cannot be listed/);
+  await assert.rejects(updateMunicipalAssociate(serviceDb, ramapo.id, { type: "engineer" }), /still linked|is linked/);
+  await assert.rejects(createMunicipalAssociate(serviceDb, { name: "Subdepartment", type: "engineer", parentAssociateId: clerk.id }), /existing municipality/);
+
+  const template = await createPermitTemplate(serviceDb, insertChecklistTemplateSchema.parse({
+    municipalityId: ramapo.id, permitType: "Road  Opening", name: "Road opening documents",
+    items: [{ id: "site-plan", text: "Site plan", completed: true }, { id: "insurance", text: "Insurance certificate" }],
+  }));
+  await assert.rejects(createPermitTemplate(serviceDb, {
+    municipalityId: ramapo.id, permitType: "road opening", name: "Duplicate", items: template.items,
+  }));
+  await assert.rejects(createPermitTemplate(serviceDb, {
+    municipalityId: ramapo.id, permitType: "Building", name: "Empty", items: [],
+  }));
+  await assert.rejects(createPermitTemplate(serviceDb, {
+    municipalityId: clerk.id, permitType: "Building", name: "Invalid municipality", items: template.items,
+  }), /existing municipality/);
+
+  const create = (name: string, municipalityId: number, permitType: string) =>
+    createPermitProject(serviceDb, insertProjectSchema.parse({ clientId: 1, name, municipalityId, permitType }));
+
+  const matched = await create("Road project", ramapo.id, " ROAD OPENING ");
+  assert.equal(matched.municipality, "Town of Ramapo");
+  assert.ok("defaultChecklistId" in matched);
+  const [copy] = await database.select().from(checklistInstances).where(eq(checklistInstances.projectId, matched.id));
+  assert.equal(copy.name, template.name);
+  assert.equal(copy.templateId, template.id);
+  assert.deepEqual(copy.items, [
+    { id: "site-plan", text: "Site plan", completed: false },
+    { id: "insurance", text: "Insurance certificate", completed: false },
+  ]);
+  const otherMunicipality = await create("Different municipality", other.id, "Road Opening");
+  const otherPermit = await create("Different permit", ramapo.id, "Demolition");
+  for (const project of [otherMunicipality, otherPermit]) {
+    assert.equal("defaultChecklistId" in project, false);
+  }
+
+  await updatePermitTemplate(serviceDb, template.id, {
+    items: [{ id: "revised", text: "Updated site plan", completed: false }],
+  });
+  await updatePermitProject(serviceDb, matched.id, { permitType: "Demolition" });
+  const [unchanged] = await database.select().from(checklistInstances).where(eq(checklistInstances.id, copy.id));
+  assert.deepEqual(unchanged.items, copy.items);
+  await updatePermitProject(serviceDb, 1, { name: "Edited legacy project" });
+  const [legacy] = await database.select().from(projects).where(eq(projects.id, 1));
+  assert.equal(legacy.municipality, "Legacy municipality");
+
+  await pg.exec("ALTER TABLE checklist_instances ADD CONSTRAINT reject_new_checklist CHECK (id <= 2) NOT VALID");
+  await assert.rejects(create("Must roll back", ramapo.id, "Road Opening"));
+  const failedProjects = await database.select().from(projects).where(eq(projects.name, "Must roll back"));
+  assert.equal(failedProjects.length, 0);
+
+  await database.delete(checklistTemplates).where(eq(checklistTemplates.id, template.id));
+  const [detached] = await database.select().from(checklistInstances).where(eq(checklistInstances.id, copy.id));
+  assert.equal(detached.templateId, null);
+  assert.deepEqual(detached.items, copy.items);
+});

@@ -1,4 +1,8 @@
 import {
+  createMunicipalAssociate, createPermitProject, createPermitTemplate,
+  updateMunicipalAssociate, updatePermitProject, updatePermitTemplate,
+} from "./municipal-permits";
+import {
   users,
   clients,
   projects,
@@ -157,7 +161,7 @@ export interface IStorage {
   getProjects(): Promise<(Project & { client: Client })[]>;
   getProjectsByClientId(clientId: number): Promise<(Project & { client: Client })[]>;
   getProject(id: number): Promise<(Project & { client: Client; tasks: Task[]; notes: (Note & { user?: User })[]; timeLogs: (TimeLog & { user?: User })[]; timeEntries: TimeEntry[] }) | undefined>;
-  createProject(project: InsertProject): Promise<Project>;
+  createProject(project: InsertProject): Promise<Project & { defaultChecklistId?: number }>;
   updateProject(id: number, project: Partial<InsertProject>): Promise<Project | undefined>;
   deleteProject(id: number): Promise<boolean>;
   getProjectsByStatus(): Promise<{ status: string; count: number }[]>;
@@ -743,18 +747,12 @@ export class DatabaseStorage implements IStorage {
     };
   }
 
-  async createProject(project: InsertProject): Promise<Project> {
-    const [newProject] = await db.insert(projects).values(project).returning();
-    return newProject;
+  async createProject(project: InsertProject): Promise<Project & { defaultChecklistId?: number }> {
+    return createPermitProject(db, project);
   }
 
   async updateProject(id: number, project: Partial<InsertProject>): Promise<Project | undefined> {
-    const [updated] = await db
-      .update(projects)
-      .set({ ...project, updatedAt: new Date() })
-      .where(eq(projects.id, id))
-      .returning();
-    return updated;
+    return updatePermitProject(db, id, project);
   }
 
   async deleteProject(id: number): Promise<boolean> {
@@ -1099,17 +1097,11 @@ export class DatabaseStorage implements IStorage {
   }
 
   async createAssociate(associate: InsertAssociate): Promise<Associate> {
-    const [newAssociate] = await db.insert(associates).values(associate).returning();
-    return newAssociate;
+    return createMunicipalAssociate(db, associate);
   }
 
   async updateAssociate(id: number, associate: Partial<InsertAssociate>): Promise<Associate | undefined> {
-    const [updated] = await db
-      .update(associates)
-      .set({ ...associate, updatedAt: new Date() })
-      .where(eq(associates.id, id))
-      .returning();
-    return updated;
+    return updateMunicipalAssociate(db, id, associate);
   }
 
   async deleteAssociate(id: number): Promise<boolean> {
@@ -1252,17 +1244,11 @@ export class DatabaseStorage implements IStorage {
   }
 
   async createChecklistTemplate(template: InsertChecklistTemplate): Promise<ChecklistTemplate> {
-    const [newTemplate] = await db.insert(checklistTemplates).values(template).returning();
-    return newTemplate;
+    return createPermitTemplate(db, template);
   }
 
   async updateChecklistTemplate(id: number, template: Partial<InsertChecklistTemplate>): Promise<ChecklistTemplate | undefined> {
-    const [updated] = await db
-      .update(checklistTemplates)
-      .set({ ...template, updatedAt: new Date() })
-      .where(eq(checklistTemplates.id, id))
-      .returning();
-    return updated;
+    return updatePermitTemplate(db, id, template);
   }
 
   async deleteChecklistTemplate(id: number): Promise<boolean> {

@@ -47,9 +47,9 @@ import { AssociateTypeBadge } from "@/components/status-badge";
 import { EmptyState } from "@/components/empty-state";
 import { ListSkeleton } from "@/components/loading-skeleton";
 import { useToast } from "@/hooks/use-toast";
-import { apiRequest, queryClient } from "@/lib/queryClient";
+import { apiErrorMessage, apiRequest, queryClient } from "@/lib/queryClient";
 import { isUnauthorizedError } from "@/lib/authUtils";
-import type { Associate } from "@shared/schema";
+import { associateTypeEnum, type Associate } from "@shared/schema";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -69,7 +69,8 @@ import {
 
 const associateFormSchema = z.object({
   name: z.string().min(1, "Name is required"),
-  type: z.enum(["engineer", "architect", "surveyor", "village_contact", "consultant"]),
+  type: z.enum(associateTypeEnum.enumValues),
+  parentAssociateId: z.number().int().positive().nullable(),
   company: z.string().optional(),
   email: z.string().email("Invalid email").optional().or(z.literal("")),
   phone: z.string().optional(),
@@ -84,6 +85,11 @@ const typeOptions = [
   { value: "surveyor", label: "Surveyor" },
   { value: "village_contact", label: "Village Contact" },
   { value: "consultant", label: "Consultant" },
+  { value: "lawyer", label: "Lawyer" },
+  { value: "contractor", label: "Contractor" },
+  { value: "dob_contact", label: "Building Department Contact" },
+  { value: "other", label: "Other" },
+  { value: "municipality", label: "Municipality" },
 ];
 
 export default function Associates() {
@@ -104,6 +110,7 @@ export default function Associates() {
     defaultValues: {
       name: "",
       type: "engineer",
+      parentAssociateId: null,
       company: "",
       email: "",
       phone: "",
@@ -135,7 +142,7 @@ export default function Associates() {
       }
       toast({
         title: "Error",
-        description: "Failed to create associate",
+        description: apiErrorMessage(error),
         variant: "destructive",
       });
     },
@@ -166,7 +173,7 @@ export default function Associates() {
       }
       toast({
         title: "Error",
-        description: "Failed to update associate",
+        description: apiErrorMessage(error),
         variant: "destructive",
       });
     },
@@ -195,7 +202,7 @@ export default function Associates() {
       }
       toast({
         title: "Error",
-        description: "Failed to delete associate",
+        description: apiErrorMessage(error),
         variant: "destructive",
       });
     },
@@ -207,6 +214,7 @@ export default function Associates() {
       form.reset({
         name: associate.name,
         type: associate.type,
+        parentAssociateId: associate.parentAssociateId ?? null,
         company: associate.company || "",
         email: associate.email || "",
         phone: associate.phone || "",
@@ -226,6 +234,10 @@ export default function Associates() {
       createMutation.mutate(data);
     }
   };
+
+  const municipalities = (associates ?? []).filter((associate) => associate.type === "municipality");
+  const municipalityNames = new Map(municipalities.map(({ id, name }) => [id, name]));
+  const formType = form.watch("type");
 
   const filteredAssociates = associates?.filter((associate) => {
     const matchesSearch =
@@ -297,7 +309,10 @@ export default function Associates() {
                     <FormItem>
                       <FormLabel>Type *</FormLabel>
                       <Select
-                        onValueChange={field.onChange}
+                        onValueChange={(value) => {
+                          field.onChange(value);
+                          if (value === "municipality") form.setValue("parentAssociateId", null);
+                        }}
                         value={field.value}
                       >
                         <FormControl>
@@ -317,6 +332,30 @@ export default function Associates() {
                     </FormItem>
                   )}
                 />
+                {formType !== "municipality" && (
+                  <FormField
+                    control={form.control}
+                    name="parentAssociateId"
+                    render={({ field }) => (
+                      <FormItem>
+                        <FormLabel>Parent Municipality</FormLabel>
+                        <Select
+                          value={field.value?.toString() ?? "none"}
+                          onValueChange={(value) => field.onChange(value === "none" ? null : Number(value))}
+                        >
+                          <FormControl><SelectTrigger><SelectValue /></SelectTrigger></FormControl>
+                          <SelectContent>
+                            <SelectItem value="none">None</SelectItem>
+                            {municipalities.filter((municipality) => municipality.id !== editingAssociate?.id).map((municipality) => (
+                              <SelectItem value={String(municipality.id)} key={municipality.id}>{municipality.name}</SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                        <FormMessage />
+                      </FormItem>
+                    )}
+                  />
+                )}
                 <FormField
                   control={form.control}
                   name="company"
@@ -448,7 +487,7 @@ export default function Associates() {
               <CardHeader className="flex flex-row items-start justify-between gap-4 pb-2">
                 <div className="flex-1 min-w-0">
                   <CardTitle className="text-lg font-semibold truncate">
-                    {associate.name}
+                    <Link className="hover:underline" href={`/associates/${associate.id}`}>{associate.name}</Link>
                   </CardTitle>
                   <div className="mt-1">
                     <AssociateTypeBadge type={associate.type} />
@@ -482,6 +521,11 @@ export default function Associates() {
                 </DropdownMenu>
               </CardHeader>
               <CardContent className="space-y-2">
+                {associate.parentAssociateId != null && (
+                  <Link className="text-sm text-muted-foreground hover:underline" href={`/associates/${associate.parentAssociateId}`}>
+                    {municipalityNames.get(associate.parentAssociateId)}
+                  </Link>
+                )}
                 {associate.company && (
                   <div className="flex items-center gap-2 text-sm text-muted-foreground">
                     <Building2 className="h-4 w-4" />
