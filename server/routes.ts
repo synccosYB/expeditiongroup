@@ -14,7 +14,7 @@ import { registerCheckwriterRoutes } from "./checkwriter";
 import type { Express, Request } from "express";
 import type { Server } from "http";
 import { storage, db } from "./storage";
-import { MunicipalWorkflowError } from "./municipal-permits";
+import { applyPermitDefault, MunicipalWorkflowError } from "./municipal-permits";
 import { setupAuth, isAuthenticated } from "./auth";
 import { sendWebhook } from "./webhook";
 import { z, ZodError } from "zod";
@@ -2339,6 +2339,24 @@ export async function registerRoutes(
   });
 
   // Checklist Instances
+  app.post("/api/projects/:projectId/checklists/apply-default", isAuthenticated, async (req: any, res) => {
+    try {
+      const user = await storage.getUser(req.session.userId!);
+      if (user?.role !== "admin" && user?.role !== "super_admin") {
+        return res.status(403).json({ message: "Forbidden" });
+      }
+      const id = Number(req.params.projectId);
+      if (!Number.isSafeInteger(id) || id < 1) return res.status(400).json({ message: "Invalid project ID" });
+      const result = await applyPermitDefault(db, id);
+      if (!result) return res.status(404).json({ message: "Project not found" });
+      res.status(result.created ? 201 : 200).json(result);
+    } catch (error) {
+      if (error instanceof MunicipalWorkflowError) return res.status(400).json({ message: error.message });
+      console.error("Error applying default checklist:", error);
+      res.status(500).json({ message: "Failed to apply default checklist" });
+    }
+  });
+
   app.get("/api/projects/:projectId/checklists", isAuthenticated, async (req: any, res) => {
     try {
       const user = await storage.getUser(req.session.userId!);

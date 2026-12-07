@@ -8,9 +8,9 @@ import {
   associates, checklistInstances, checklistTemplates, insertChecklistTemplateSchema,
   insertProjectSchema, projects,
 } from "../../shared/schema";
-import { migrateMunicipalSchema } from "../municipal-schema";
+import { migrateLegacyMunicipalities, migrateMunicipalSchema } from "../municipal-schema";
 import {
-  createMunicipalAssociate, createPermitProject, createPermitTemplate,
+  applyPermitDefault, createMunicipalAssociate, createPermitProject, createPermitTemplate,
   updateMunicipalAssociate, updatePermitProject, updatePermitTemplate,
 } from "../municipal-permits";
 
@@ -65,6 +65,9 @@ test("municipal workflows on an existing database", async (t) => {
     municipalityId: ramapo.id, permitType: "road opening", name: "Duplicate", items: template.items,
   }));
   await assert.rejects(createPermitTemplate(serviceDb, {
+    municipalityId: ramapo.id, permitType: "Road Opening Permit", name: "Alias duplicate", items: template.items,
+  }), /already has a default/);
+  await assert.rejects(createPermitTemplate(serviceDb, {
     municipalityId: ramapo.id, permitType: "Building", name: "Empty", items: [],
   }));
   await assert.rejects(createPermitTemplate(serviceDb, {
@@ -100,13 +103,44 @@ test("municipal workflows on an existing database", async (t) => {
   const [legacy] = await database.select().from(projects).where(eq(projects.id, 1));
   assert.equal(legacy.municipality, "Legacy municipality");
 
-  await pg.exec("ALTER TABLE checklist_instances ADD CONSTRAINT reject_new_checklist CHECK (id <= 2) NOT VALID");
+  const existing = await updatePermitProject(serviceDb, otherPermit.id, { permitType: "Road Opening Permit" });
+  assert.ok(existing && "defaultChecklistId" in existing);
+  const result = await applyPermitDefault(serviceDb, otherPermit.id);
+  assert.equal(result?.created, false);
+  const copies = await database.select().from(checklistInstances).where(eq(checklistInstances.projectId, otherPermit.id));
+  assert.equal(copies.length, 1);
+  assert.deepEqual(copies[0].items, [{ id: "revised", text: "Updated site plan", completed: false }]);
+  await updatePermitProject(serviceDb, otherPermit.id, { permitType: "Road Opening" });
+  const repeated = await database.select().from(checklistInstances).where(eq(checklistInstances.projectId, otherPermit.id));
+  assert.equal(repeated.length, 1);
+  const legacyApplied = await updatePermitProject(serviceDb, 1, { municipalityId: ramapo.id, permitType: "Road Opening" });
+  assert.ok(legacyApplied && "defaultChecklistId" in legacyApplied);
+  await assert.rejects(applyPermitDefault(serviceDb, otherMunicipality.id), /No default checklist/);
+
+  await pg.exec("ALTER TABLE checklist_instances ADD CONSTRAINT reject_new_checklist CHECK (id < 0) NOT VALID");
   await assert.rejects(create("Must roll back", ramapo.id, "Road Opening"));
   const failedProjects = await database.select().from(projects).where(eq(projects.name, "Must roll back"));
   assert.equal(failedProjects.length, 0);
 
+  await pg.exec("ALTER TABLE checklist_instances DROP CONSTRAINT reject_new_checklist");
   await database.delete(checklistTemplates).where(eq(checklistTemplates.id, template.id));
   const [detached] = await database.select().from(checklistInstances).where(eq(checklistInstances.id, copy.id));
   assert.equal(detached.templateId, null);
   assert.deepEqual(detached.items, copy.items);
+
+  const legacyVillage = await createMunicipalAssociate(serviceDb, { name: "Village of Nyack", type: "village_contact", email: "village@example.test" });
+  const legacyDepartment = await createMunicipalAssociate(serviceDb, { name: "Town of Ramapo - Public Works", type: "village_contact" });
+  const legacyProject = await createPermitProject(serviceDb, { clientId: 1, name: "Nyack job", municipality: "village of nyack" });
+  await migrateLegacyMunicipalities(serviceDb);
+  const [promoted] = await database.select().from(associates).where(eq(associates.id, legacyVillage.id));
+  assert.equal(promoted.type, "municipality");
+  assert.equal(promoted.email, "village@example.test");
+  const [linkedDepartment] = await database.select().from(associates).where(eq(associates.id, legacyDepartment.id));
+  assert.equal(linkedDepartment.parentAssociateId, ramapo.id);
+  const [linkedProject] = await database.select().from(projects).where(eq(projects.id, legacyProject.id));
+  assert.equal(linkedProject.municipalityId, legacyVillage.id);
+  await updateMunicipalAssociate(serviceDb, legacyDepartment.id, { parentAssociateId: null });
+  await migrateLegacyMunicipalities(serviceDb);
+  const [unlinked] = await database.select().from(associates).where(eq(associates.id, legacyDepartment.id));
+  assert.equal(unlinked.parentAssociateId, null);
 });

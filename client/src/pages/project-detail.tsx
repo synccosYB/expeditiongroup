@@ -81,7 +81,8 @@ import { DashboardSkeleton } from "@/components/loading-skeleton";
 import { EmptyState } from "@/components/empty-state";
 import { useToast } from "@/hooks/use-toast";
 import { parseLocalDate, formatTimeRange12h, formatDateForInput, parseLocalDateFromISO, formatDateTimeLocal, formatDateTimeLocalFull, formatLocalDate, formatLocalDateTime } from "@/lib/dateUtils";
-import { apiRequest, queryClient, invalidateDashboardQueries } from "@/lib/queryClient";
+import { apiErrorMessage, apiRequest, queryClient, invalidateDashboardQueries } from "@/lib/queryClient";
+import { findPermitDefault } from "@shared/municipal-permits";
 import { isUnauthorizedError } from "@/lib/authUtils";
 import { buildTaskHierarchy, groupProjectTasks, type ProjectTaskNode, type TaskNode } from "@/lib/task-hierarchy";
 import type { Project, Client, Task, Note, TimeLog, TimeEntry, Associate, User, Folder, Document, ChecklistInstance, ChecklistTemplate, ProjectAssociate, TaskReminder, IntakeApplication } from "@shared/schema";
@@ -1152,6 +1153,10 @@ export default function ProjectDetail() {
   const { data: checklistTemplates } = useQuery<ChecklistTemplate[]>({
     queryKey: ["/api/checklist-templates"],
   });
+  const permitDefault = project?.municipalityId && project.permitType
+    ? findPermitDefault((checklistTemplates ?? []).filter(t => t.municipalityId === project.municipalityId), project.permitType)
+    : undefined;
+  const permitDefaultApplied = !!permitDefault && checklists?.some(c => c.templateId === permitDefault.id);
 
   const { data: intake, isLoading: intakeLoading } = useQuery<IntakeApplication | null>({
     queryKey: ["/api/projects", id, "intake"],
@@ -1739,6 +1744,18 @@ export default function ProjectDetail() {
       }
       toast({ title: "Error", description: "Failed to move document", variant: "destructive" });
     },
+  });
+
+  const applyDefaultMutation = useMutation({
+    mutationFn: async () => {
+      const response = await apiRequest("POST", `/api/projects/${id}/checklists/apply-default`, {});
+      return await response.json() as { id: number; created: boolean };
+    },
+    onSuccess: (result) => {
+      queryClient.invalidateQueries({ queryKey: ["/api/projects", id, "checklists"] });
+      toast({ title: result.created ? "Default checklist applied" : "Default checklist already applied" });
+    },
+    onError: (error) => toast({ title: "Could not apply default checklist", description: apiErrorMessage(error), variant: "destructive" }),
   });
 
   const createChecklistMutation = useMutation({
@@ -2628,6 +2645,12 @@ export default function ProjectDetail() {
         <TabsContent value="checklists" className="mt-6">
           <div className="flex items-center justify-between gap-4 mb-4">
             <h2 className="text-lg font-semibold">Checklists</h2>
+            {permitDefault && (
+              <Button size="sm" variant="outline" disabled={permitDefaultApplied || applyDefaultMutation.isPending || !checklists}
+                onClick={() => applyDefaultMutation.mutate()}>
+                {permitDefaultApplied ? "Default Applied" : "Apply Default Checklist"}
+              </Button>
+            )}
             <Dialog open={isChecklistDialogOpen} onOpenChange={setIsChecklistDialogOpen}>
               <Tooltip>
                 <TooltipTrigger asChild>
