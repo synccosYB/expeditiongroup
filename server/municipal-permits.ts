@@ -3,7 +3,7 @@ import {
   associates, checklistInstances, checklistTemplates, projects,
   type Associate, type InsertAssociate, type InsertChecklistTemplate, type InsertProject,
 } from "@shared/schema";
-import { permitChecklistItemsSchema } from "@shared/municipal-permits";
+import { findPermitDefault, permitChecklistItemsSchema, permitTypeKey } from "@shared/municipal-permits";
 import type { db } from "./db";
 
 type Database = Pick<typeof db, "transaction">;
@@ -26,28 +26,36 @@ async function projectMunicipality(tx: Transaction, project: Partial<InsertProje
   return { municipality: (await requireMunicipality(tx, project.municipalityId)).name };
 }
 
-export async function createPermitProject(database: Database, project: InsertProject) {
-  return database.transaction(async (tx) => {
-    const [created] = await tx.insert(projects)
-      .values({ ...project, ...await projectMunicipality(tx, project) }).returning();
-    if (created.municipalityId === null || !created.permitType) return created;
+async function copyPermitDefault(tx: Transaction, project: typeof projects.$inferSelect) {
+    if (project.municipalityId === null || !project.permitType) return undefined;
+    const templates = await tx.select().from(checklistTemplates)
+      .where(eq(checklistTemplates.municipalityId, project.municipalityId)).for("share");
+    const template = findPermitDefault(templates, project.permitType);
+    if (!template) return undefined;
 
-    const [template] = await tx.select().from(checklistTemplates)
-      .where(and(
-        eq(checklistTemplates.municipalityId, created.municipalityId),
-        sql`lower(${checklistTemplates.permitType}) = lower(${created.permitType})`,
-      )).for("share");
-    if (!template) return created;
+    // The caller holds the project row lock (or has just inserted it).
+    // Never overwrite or reset a previously copied checklist.
+    const [existing] = await tx.select({ id: checklistInstances.id }).from(checklistInstances)
+      .where(and(eq(checklistInstances.projectId, project.id), eq(checklistInstances.templateId, template.id)));
+    if (existing) return { id: existing.id, created: false };
 
     const items = permitChecklistItemsSchema.parse(template.items)
       .map((item) => ({ ...item, completed: false }));
     const [checklist] = await tx.insert(checklistInstances).values({
-      projectId: created.id,
+      projectId: project.id,
       templateId: template.id,
       name: template.name,
       items,
     }).returning({ id: checklistInstances.id });
-    return { ...created, defaultChecklistId: checklist.id };
+    return { id: checklist.id, created: true };
+}
+
+export async function createPermitProject(database: Database, project: InsertProject) {
+  return database.transaction(async (tx) => {
+    const [created] = await tx.insert(projects)
+      .values({ ...project, ...await projectMunicipality(tx, project) }).returning();
+    const checklist = await copyPermitDefault(tx, created);
+    return checklist ? { ...created, defaultChecklistId: checklist.id } : created;
   });
 }
 
@@ -56,7 +64,20 @@ export async function updatePermitProject(database: Database, id: number, projec
     const [updated] = await tx.update(projects)
       .set({ ...project, ...await projectMunicipality(tx, project), updatedAt: new Date() })
       .where(eq(projects.id, id)).returning();
-    return updated;
+    if (!updated) return undefined;
+    const checklist = project.municipalityId !== undefined || project.permitType !== undefined
+      ? await copyPermitDefault(tx, updated) : undefined;
+    return checklist?.created ? { ...updated, defaultChecklistId: checklist.id } : updated;
+  });
+}
+
+export async function applyPermitDefault(database: Database, id: number) {
+  return database.transaction(async (tx) => {
+    const [project] = await tx.select().from(projects).where(eq(projects.id, id)).for("update");
+    if (!project) return undefined;
+    const checklist = await copyPermitDefault(tx, project);
+    if (!checklist) throw new MunicipalWorkflowError("No default checklist matches this project's municipality and permit type.");
+    return checklist;
   });
 }
 
@@ -102,7 +123,7 @@ export async function updateMunicipalAssociate(database: Database, id: number, f
   });
 }
 
-async function validateDefault(tx: Transaction, template: Partial<InsertChecklistTemplate>) {
+async function validateDefault(tx: Transaction, template: Partial<InsertChecklistTemplate>, previous?: typeof checklistTemplates.$inferSelect) {
   if (template.municipalityId == null && template.permitType == null) return;
   if (template.municipalityId == null || template.permitType == null) {
     throw new MunicipalWorkflowError("A default checklist needs both a municipality and a permit type.");
@@ -110,6 +131,17 @@ async function validateDefault(tx: Transaction, template: Partial<InsertChecklis
   if (!template.name?.trim()) throw new MunicipalWorkflowError("Enter a checklist name.");
   permitChecklistItemsSchema.parse(template.items);
   await requireMunicipality(tx, template.municipalityId);
+  if (previous?.municipalityId === template.municipalityId && previous.permitType != null &&
+      permitTypeKey(previous.permitType) === permitTypeKey(template.permitType)) return;
+  // Serialize changes to default labels within a municipality, so equivalent
+  // permit labels cannot race each other into separate templates.
+  await tx.execute(sql`SELECT pg_advisory_xact_lock(1938462302, ${template.municipalityId})`);
+  const existing = await tx.select().from(checklistTemplates)
+    .where(eq(checklistTemplates.municipalityId, template.municipalityId));
+  if (existing.some(t => t.id !== previous?.id && t.permitType != null &&
+      permitTypeKey(t.permitType) === permitTypeKey(template.permitType!))) {
+    throw new MunicipalWorkflowError("This municipality already has a default checklist for that permit type. Edit the existing checklist.");
+  }
 }
 
 export async function createPermitTemplate(database: Database, template: InsertChecklistTemplate) {
@@ -124,7 +156,7 @@ export async function updatePermitTemplate(database: Database, id: number, templ
   return database.transaction(async (tx) => {
     const [previous] = await tx.select().from(checklistTemplates).where(eq(checklistTemplates.id, id)).for("update");
     if (!previous) return undefined;
-    await validateDefault(tx, { ...previous, ...template });
+    await validateDefault(tx, { ...previous, ...template }, previous);
     const [updated] = await tx.update(checklistTemplates).set({ ...template, updatedAt: new Date() })
       .where(eq(checklistTemplates.id, id)).returning();
     return updated;

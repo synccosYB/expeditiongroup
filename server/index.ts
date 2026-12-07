@@ -4,7 +4,7 @@ import { serveStatic } from "./static";
 import { createServer } from "http";
 import { storage } from "./storage";
 import { db } from "./db";
-import { migrateMunicipalSchema } from "./municipal-schema";
+import { migrateLegacyMunicipalities, migrateMunicipalSchema } from "./municipal-schema";
 import { restoreDemotedAdmins, ensureProtectedSuperAdmins } from "./accountRecovery";
 
 const app = express();
@@ -119,6 +119,7 @@ function runStartupMaintenance() {
 
 (async () => {
   await migrateMunicipalSchema(db);
+  await migrateLegacyMunicipalities(db);
   await registerRoutes(httpServer, app);
 
   app.use((err: any, _req: Request, res: Response, _next: NextFunction) => {

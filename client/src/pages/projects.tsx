@@ -53,7 +53,7 @@ import { apiErrorMessage, apiRequest, queryClient, invalidateDashboardQueries, L
 import { isUnauthorizedError } from "@/lib/authUtils";
 import { parseLocalDate, formatDateForInput, parseLocalDateFromISO, formatLocalDate } from "@/lib/dateUtils";
 import type { Associate, ChecklistTemplate, Project, Client } from "@shared/schema";
-import { normalizePermitType, permitChecklistItemsSchema, permitTypeSuggestions } from "@shared/municipal-permits";
+import { findPermitDefault, normalizePermitType, permitChecklistItemsSchema, permitTypeKey, permitTypeSuggestions } from "@shared/municipal-permits";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -229,12 +229,12 @@ export default function Projects() {
   const permitType = normalizePermitType(form.watch("permitType")).toLowerCase();
   const municipalDefaults = (templates ?? []).filter((template) => template.municipalityId === municipalityId
     && template.permitType);
-  const matchedChecklist = municipalDefaults.find((template) => template.permitType?.toLowerCase() === permitType);
+  const matchedChecklist = findPermitDefault(municipalDefaults, permitType);
   const previewItems = matchedChecklist ? permitChecklistItemsSchema.safeParse(matchedChecklist.items) : null;
   const permitTypes = [
     ...municipalDefaults.flatMap((template) => template.permitType ?? []),
     ...permitTypeSuggestions.filter((type) => !municipalDefaults.some((template) =>
-      template.permitType?.toLowerCase() === type.toLowerCase())),
+      template.permitType != null && permitTypeKey(template.permitType) === permitTypeKey(type))),
   ];
 
   const createMutation = useMutation({
@@ -285,11 +285,13 @@ export default function Projects() {
         startDate: data.startDate ? parseLocalDate(data.startDate) : null,
         targetEndDate: data.targetEndDate ? parseLocalDate(data.targetEndDate) : null,
       };
-      return await apiRequest("PATCH", `/api/projects/${id}`, payload);
+      const response = await apiRequest("PATCH", `/api/projects/${id}`, payload);
+      return await response.json() as Project & { defaultChecklistId?: number };
     },
-    onSuccess: () => {
+    onSuccess: (project) => {
       invalidateDashboardQueries();
-      toast({ title: "Project updated successfully" });
+      queryClient.invalidateQueries({ queryKey: ["/api/projects", String(project.id), "checklists"] });
+      toast({ title: project.defaultChecklistId ? "Project updated with its permit checklist" : "Project updated successfully" });
       setIsDialogOpen(false);
       setEditingProject(null);
       form.reset();
@@ -709,17 +711,25 @@ export default function Projects() {
                     render={({ field }) => (
                       <FormItem>
                         <FormLabel>Permit Type</FormLabel>
-                        <FormControl><Input list="project-permit-types" maxLength={100} {...field} /></FormControl>
+                        <FormControl><Input list="project-permit-types" maxLength={100} placeholder="Select or enter permit type" {...field} /></FormControl>
                         <datalist id="project-permit-types">
                           {permitTypes.map((type) => <option key={type} value={type} />)}
                         </datalist>
+                        {municipalDefaults.length > 0 && (
+                          <div className="flex flex-wrap gap-1">
+                            {municipalDefaults.map(template => (
+                              <Button key={template.id} type="button" size="sm" variant={matchedChecklist?.id === template.id ? "default" : "outline"}
+                                onClick={() => field.onChange(template.permitType ?? "")}>{template.permitType}</Button>
+                            ))}
+                          </div>
+                        )}
                         <FormMessage />
                       </FormItem>
                     )}
                   />
                 </div>
                 {municipalityLoadError && <p role="alert" className="text-sm text-destructive">Could not load municipalities.</p>}
-                {!editingProject && municipalityId && permitType && (
+                {municipalityId && permitType && (
                   <div aria-live="polite" className="rounded-md border p-3 text-sm">
                     {checklistLoadError ? "Could not load the checklist preview." : !templates ? "Loading checklist preview…" :
                       matchedChecklist ? (

@@ -246,6 +246,13 @@ export default function Associates() {
       associate.email?.toLowerCase().includes(searchQuery.toLowerCase());
     const matchesType = typeFilter === "all" || associate.type === typeFilter;
     return matchesSearch && matchesType;
+  }).sort((a, b) => {
+    const group = (associate: Associate) => municipalityNames.get(associate.parentAssociateId ?? associate.id) ?? associate.name;
+    const municipal = (associate: Associate) => associate.type === "municipality" || associate.parentAssociateId != null;
+    return Number(municipal(b)) - Number(municipal(a)) ||
+      group(a).localeCompare(group(b)) ||
+      Number(b.type === "municipality") - Number(a.type === "municipality") ||
+      a.name.localeCompare(b.name);
   });
 
   if (isLoading) {
@@ -521,9 +528,14 @@ export default function Associates() {
                 </DropdownMenu>
               </CardHeader>
               <CardContent className="space-y-2">
+                {associate.type === "municipality" && (
+                  <Link href={`/associates/${associate.id}`} className="text-sm text-muted-foreground hover:underline">
+                    {(associates ?? []).filter(child => child.parentAssociateId === associate.id).length} linked departments · Default checklists
+                  </Link>
+                )}
                 {associate.parentAssociateId != null && (
                   <Link className="text-sm text-muted-foreground hover:underline" href={`/associates/${associate.parentAssociateId}`}>
-                    {municipalityNames.get(associate.parentAssociateId)}
+                    Department of {municipalityNames.get(associate.parentAssociateId)}
                   </Link>
                 )}
                 {associate.company && (
