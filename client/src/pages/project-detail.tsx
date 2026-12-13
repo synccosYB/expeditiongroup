@@ -130,6 +130,9 @@ type ProjectAssociateWithDetails = ProjectAssociate & {
 };
 
 type ChecklistItem = {
+  kind?: "document" | "item";
+  documentId?: number;
+  referenceId?: number;
   id: string;
   text: string;
   completed: boolean;
@@ -1331,6 +1334,25 @@ export default function ProjectDetail() {
     },
   });
 
+  const [useDefault, setUseDefault] = useState(false);
+  const [municipality, setMunicipality] = useState("");
+  const [department, setDepartment] = useState("");
+  const ownerId = Number(department || municipality);
+  const selectedId = checklistForm.watch("templateId");
+  const availableTemplates = (checklistTemplates ?? []).filter(t =>
+    useDefault ? t.municipalityId === ownerId : t.municipalityId == null);
+  const selectedTemplate = availableTemplates.find(t => t.id === selectedId);
+  const departments = associates?.filter(a => a.parentAssociateId === Number(municipality)) ?? [];
+  function openChecklist(open: boolean) {
+    if (open) {
+      setUseDefault(false);
+      setMunicipality(project?.municipalityId?.toString() ?? "");
+      setDepartment("");
+      checklistForm.reset();
+    }
+    setIsChecklistDialogOpen(open);
+  }
+
   const toggleExpand = (taskId: number) => {
     setExpandedTasks(prev => {
       const newSet = new Set(prev);
@@ -1870,7 +1892,7 @@ export default function ProjectDetail() {
         locationType: task.locationType || "office",
         parentTaskId: task.parentTaskId,
         assigneeId: task.assigneeId,
-        relatedAssociateId: task.relatedAssociateId,
+        relatedAssociateId: task.relatedAssociateId ?? task.associateId ?? undefined,
         dueDate: task.dueDate ? formatDateForInput(task.dueDate) : "",
       });
     } else {
@@ -2422,11 +2444,13 @@ export default function ProjectDetail() {
                             </FormControl>
                             <SelectContent>
                               <SelectItem value="__none__" disabled>Select an associate</SelectItem>
-                              {associates?.map((associate) => (
-                                <SelectItem key={associate.id} value={associate.id.toString()}>
-                                  {associate.name} ({associate.type})
-                                </SelectItem>
-                              ))}
+                              {associates?.filter(a => !a.parentAssociateId).flatMap(parent => [
+                                <SelectItem key={parent.id} value={String(parent.id)}>{parent.name} ({parent.type})</SelectItem>,
+                                ...associates.filter(a => a.parentAssociateId === parent.id).map(child =>
+                                  <SelectItem key={child.id} value={String(child.id)} className="pl-10">
+                                    {parent.name} › {child.name}
+                                  </SelectItem>)
+                              ])}
                             </SelectContent>
                           </Select>
                           <FormMessage />
@@ -2651,7 +2675,7 @@ export default function ProjectDetail() {
                 {permitDefaultApplied ? "Default Applied" : "Apply Default Checklist"}
               </Button>
             )}
-            <Dialog open={isChecklistDialogOpen} onOpenChange={setIsChecklistDialogOpen}>
+            <Dialog open={isChecklistDialogOpen} onOpenChange={openChecklist}>
               <Tooltip>
                 <TooltipTrigger asChild>
                   <DialogTrigger asChild>
@@ -2663,7 +2687,7 @@ export default function ProjectDetail() {
                 </TooltipTrigger>
                 <TooltipContent>Create a new checklist</TooltipContent>
               </Tooltip>
-              <DialogContent>
+              <DialogContent className="max-h-[85dvh] overflow-y-auto">
                 <DialogHeader>
                   <DialogTitle>Create Checklist</DialogTitle>
                   <DialogDescription className="sr-only">Create a new checklist for this project</DialogDescription>
@@ -2683,14 +2707,46 @@ export default function ProjectDetail() {
                         </FormItem>
                       )}
                     />
+                    <label className="flex items-center gap-2 text-sm">
+                      <Checkbox checked={useDefault} onCheckedChange={checked => {
+                        setUseDefault(checked === true);
+                        checklistForm.setValue("templateId", null);
+                      }} />
+                      Use a default association checklist
+                    </label>
+                    {useDefault && <>
+                      <select className="w-full rounded border bg-background p-2" required aria-label="Main association"
+                        value={municipality} onChange={e => {
+                          setMunicipality(e.target.value);
+                          setDepartment("");
+                          checklistForm.setValue("templateId", null);
+                        }}>
+                        <option value="">Select main association</option>
+                        {associates?.filter(a => a.type === "municipality").map(a =>
+                          <option key={a.id} value={a.id}>{a.name}</option>)}
+                      </select>
+                      {departments.length > 0 && <select className="w-full rounded border bg-background p-2" aria-label="Department"
+                        value={department} onChange={e => {
+                          setDepartment(e.target.value);
+                          checklistForm.setValue("templateId", null);
+                        }}>
+                        <option value="">Main association only</option>
+                        {departments.map(a => <option key={a.id} value={a.id}>{a.name}</option>)}
+                      </select>}
+                    </>}
                     <FormField
                       control={checklistForm.control}
                       name="templateId"
                       render={({ field }) => (
                         <FormItem>
-                          <FormLabel>From Template (optional)</FormLabel>
-                          <Select
-                            onValueChange={(val) => field.onChange(val === "__none__" ? null : parseInt(val))}
+                          <FormLabel>{useDefault ? "Default checklist" : "From Template (optional)"}</FormLabel>
+                          <Select key={useDefault ? ownerId : "general"}
+                            onValueChange={val => {
+                              field.onChange(val === "__none__" ? null : Number(val));
+                              const chosen = availableTemplates.find(t => t.id === Number(val));
+                              if (chosen && (!checklistForm.getValues("name") || checklistForm.getValues("name") === selectedTemplate?.name))
+                                checklistForm.setValue("name", chosen.name, { shouldValidate: true });
+                            }}
                             value={field.value?.toString() || "__none__"}
                           >
                             <FormControl>
@@ -2699,10 +2755,10 @@ export default function ProjectDetail() {
                               </SelectTrigger>
                             </FormControl>
                             <SelectContent>
-                              <SelectItem value="__none__">Start from scratch</SelectItem>
-                              {checklistTemplates?.map((template) => (
+                              <SelectItem value="__none__" disabled={useDefault}>{useDefault ? (ownerId && !availableTemplates.length ? "No defaults available" : "Choose a checklist") : "Start from scratch"}</SelectItem>
+                              {availableTemplates.map((template) => (
                                 <SelectItem key={template.id} value={template.id.toString()}>
-                                  {template.name}
+                                  {template.name}{useDefault && " · " + template.permitType}
                                 </SelectItem>
                               ))}
                             </SelectContent>
@@ -2711,11 +2767,16 @@ export default function ProjectDetail() {
                         </FormItem>
                       )}
                     />
+                    {useDefault && selectedTemplate && Array.isArray(selectedTemplate.items) &&
+                      <ol className="list-decimal space-y-1 rounded border py-2 pl-8 text-sm">
+                        {selectedTemplate.items.map((item: ChecklistItem) =>
+                          <li key={item.id}>{item.kind === "document" && "Document · "}{item.text}</li>)}
+                      </ol>}
                     <div className="flex justify-end gap-4">
                       <Button type="button" variant="outline" onClick={() => setIsChecklistDialogOpen(false)}>
                         Cancel
                       </Button>
-                      <Button type="submit" disabled={createChecklistMutation.isPending} data-testid="button-save-checklist">
+                      <Button type="submit" disabled={createChecklistMutation.isPending || (useDefault && !selectedTemplate)} data-testid="button-save-checklist">
                         {createChecklistMutation.isPending ? "Creating..." : "Create Checklist"}
                       </Button>
                     </div>
@@ -2795,6 +2856,20 @@ export default function ProjectDetail() {
                               {item.text}
                             </span>
                           )}
+                          {item.referenceId && <a className="text-xs underline" href={`/api/checklists/${checklist.id}/references/${item.referenceId}`} target="_blank" rel="noreferrer">Reference</a>}
+                          <select aria-label={`Project file for ${item.text}`} className="max-w-[32%] rounded border bg-background p-1 text-xs"
+                            value={item.documentId ?? ""} disabled={updateChecklistMutation.isPending}
+                            onChange={e => {
+                              const documentId = Number(e.target.value) || undefined;
+                              updateChecklistMutation.mutate({ checklistId: checklist.id,
+                                items: items.map(row => row === item ? { ...row, documentId } : row) });
+                            }}>
+                            <option value="">{item.kind === "document" ? "Required document" : "Link file"}</option>
+                            {item.documentId && !documents?.some(d => d.id === item.documentId) &&
+                              <option value={item.documentId}>File unavailable</option>}
+                            {!documents?.length && <option disabled>Upload in Docs first</option>}
+                            {documents?.map(d => <option key={d.id} value={d.id}>{d.fileName}</option>)}
+                          </select>
                           <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity">
                             <Tooltip>
                               <TooltipTrigger asChild>

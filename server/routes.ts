@@ -14,6 +14,7 @@ import { registerCheckwriterRoutes } from "./checkwriter";
 import type { Express, Request } from "express";
 import type { Server } from "http";
 import { storage, db } from "./storage";
+import { associateLinks } from "./associate-links";
 import { applyPermitDefault, MunicipalWorkflowError } from "./municipal-permits";
 import { setupAuth, isAuthenticated } from "./auth";
 import { sendWebhook } from "./webhook";
@@ -30,7 +31,8 @@ import {
 } from "./accountGuard";
 import { ObjectPermission, setObjectAclPolicy } from "./objectAcl";
 import { eq, sql, isNotNull, gte, lte, and } from "drizzle-orm";
-import { vendorRefunds, vendorCreditApplications, accounts, clients, projects, payments, intakeApplications, billPayments, bills, expenses, deposits, bankTransactions, bankAccounts, documents, tasks, notes, invoices, auditLogs, dailyActivityLogs, timeLogs, timeEntries, users, billingCatalogItems } from "@shared/schema";
+import { permitChecklistItemsSchema } from "@shared/municipal-permits";
+import { checklistInstances, vendorRefunds, vendorCreditApplications, accounts, clients, projects, payments, intakeApplications, billPayments, bills, expenses, deposits, bankTransactions, bankAccounts, documents, tasks, notes, invoices, auditLogs, dailyActivityLogs, timeLogs, timeEntries, users, billingCatalogItems } from "@shared/schema";
 import {
   insertClientSchema,
   insertProjectSchema,
@@ -46,7 +48,6 @@ import {
   insertDocumentSchema,
   insertChecklistTemplateSchema,
   type InsertChecklistTemplate,
-  insertChecklistInstanceSchema,
   insertNewsletterSubscriberSchema,
   insertTaskReminderSchema,
   insertInvoiceSchema,
@@ -90,6 +91,15 @@ const updateTimeEntrySchema = insertTimeEntrySchema.partial();
 const updateFolderSchema = insertFolderSchema.partial();
 const updateDocumentSchema = insertDocumentSchema.partial();
 const updateChecklistTemplateSchema = insertChecklistTemplateSchema.partial();
+const insertChecklistInstanceSchema = z.object({
+  projectId: z.number().int().positive(),
+  templateId: z.number().int().positive().nullable().optional(),
+  name: z.string().min(1).max(255),
+  items: z.array(z.object({
+    documentId: z.number().int().positive().optional(),
+    referenceId: z.number().int().positive().optional(),
+  }).passthrough()).optional(),
+});
 const updateChecklistInstanceSchema = insertChecklistInstanceSchema.partial();
 const updateSalesContactSchema = insertSalesContactSchema.partial();
 const updateServiceSchema = insertServiceSchema.partial();
@@ -1447,7 +1457,7 @@ export async function registerRoutes(
       if (!associate) {
         return res.status(404).json({ message: "Associate not found" });
       }
-      res.json(associate);
+      res.json({ ...associate, links: await associateLinks(db, associate.id) });
     } catch (error) {
       console.error("Error fetching associate:", error);
       res.status(500).json({ message: "Failed to fetch associate" });
@@ -1511,6 +1521,7 @@ export async function registerRoutes(
       }
       res.status(204).send();
     } catch (error) {
+      if (error instanceof MunicipalWorkflowError) return res.status(409).json({ message: error.message });
       if (databaseError(error).code === "23503") {
         return res.status(409).json({ message: "This associate is still linked to other records." });
       }
@@ -2339,6 +2350,31 @@ export async function registerRoutes(
   });
 
   // Checklist Instances
+  async function validProjectFiles(projectId: number, items: unknown, previous: unknown = []) {
+    if (!Array.isArray(items)) return true;
+    const linked = items.filter(i => i?.documentId != null);
+    if (!linked.length) return true;
+    const files = await storage.getDocumentsByProjectId(projectId);
+    return linked.every(i => files.some(f => f.id === i.documentId) ||
+      (Array.isArray(previous) && previous.some(p => p?.id === i.id && p.documentId === i.documentId)));
+  }
+
+  app.get("/api/checklists/:id/references/:fileId", isAuthenticated, async (req: any, res) => {
+    try {
+      const user = await storage.getUser(req.session.userId!);
+      if (user?.role !== "admin" && user?.role !== "super_admin") return res.sendStatus(403);
+      const [list] = await db.select().from(checklistInstances).where(eq(checklistInstances.id, Number(req.params.id)));
+      const fileId = Number(req.params.fileId);
+      if (!Array.isArray(list?.items) || !list.items.some(i => i?.referenceId === fileId)) return res.sendStatus(404);
+      const file = await storage.getDocument(fileId);
+      if (!file?.associateId || !file.storagePath.startsWith("/objects/")) return res.sendStatus(404);
+      const object = await objectStorageService.getObjectEntityFile(file.storagePath);
+      await objectStorageService.downloadObject(object, res, { inline: false, filename: file.fileName, originalFileName: file.fileName });
+    } catch {
+      if (!res.headersSent) res.status(404).send("Reference unavailable");
+    }
+  });
+
   app.post("/api/projects/:projectId/checklists/apply-default", isAuthenticated, async (req: any, res) => {
     try {
       const user = await storage.getUser(req.session.userId!);
@@ -2378,6 +2414,15 @@ export async function registerRoutes(
         return res.status(403).json({ message: "Forbidden" });
       }
       const parsed = insertChecklistInstanceSchema.parse({ ...req.body, projectId: parseInt(req.params.projectId) });
+      if (parsed.templateId) {
+        const template = await storage.getChecklistTemplate(parsed.templateId);
+        if (!template) return res.status(404).json({ message: "Checklist template not found" });
+        if (template.municipalityId) {
+          parsed.items = permitChecklistItemsSchema.parse(template.items).map(item => ({ ...item, completed: false }));
+        }
+      }
+      if (!await validProjectFiles(parsed.projectId, parsed.items))
+        return res.status(400).json({ message: "Select documents belonging to this project." });
       const checklist = await storage.createChecklistInstance(parsed);
       res.status(201).json(checklist);
     } catch (error) {
@@ -2396,6 +2441,12 @@ export async function registerRoutes(
         return res.status(403).json({ message: "Forbidden" });
       }
       const parsed = updateChecklistInstanceSchema.parse(req.body);
+      const [current] = await db.select().from(checklistInstances).where(eq(checklistInstances.id, parseInt(req.params.id)));
+      if (!current) return res.status(404).json({ message: "Checklist not found" });
+      if (parsed.projectId !== undefined && parsed.projectId !== current.projectId)
+        return res.status(400).json({ message: "Checklists cannot be moved between projects." });
+      if (!await validProjectFiles(current.projectId, parsed.items, current.items))
+        return res.status(400).json({ message: "Select documents belonging to this project." });
       const checklist = await storage.updateChecklistInstance(parseInt(req.params.id), parsed);
       if (!checklist) {
         return res.status(404).json({ message: "Checklist not found" });

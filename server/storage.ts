@@ -1,5 +1,7 @@
+import { associateLinks } from "./associate-links";
+
 import {
-  createMunicipalAssociate, createPermitProject, createPermitTemplate,
+  MunicipalWorkflowError, createMunicipalAssociate, createPermitProject, createPermitTemplate,
   updateMunicipalAssociate, updatePermitProject, updatePermitTemplate,
 } from "./municipal-permits";
 import {
@@ -850,7 +852,7 @@ export class DatabaseStorage implements IStorage {
       .select()
       .from(tasks)
       .leftJoin(projects, eq(tasks.projectId, projects.id))
-      .where(eq(tasks.relatedAssociateId, associateId))
+      .where(or(eq(tasks.relatedAssociateId, associateId), eq(tasks.associateId, associateId)))
       .orderBy(desc(tasks.createdAt));
     
     return result.map(r => ({
@@ -1075,20 +1077,20 @@ export class DatabaseStorage implements IStorage {
 
     const projectAssociateResults = await db
       .select()
-      .from(projectAssociates)
-      .leftJoin(projects, eq(projectAssociates.projectId, projects.id))
-      .where(eq(projectAssociates.associateId, id));
+      .from(projects)
+      .where(or(eq(projects.municipalityId, id), inArray(projects.id,
+        db.select({ id: projectAssociates.projectId }).from(projectAssociates).where(eq(projectAssociates.associateId, id)))));
     
     const associateTasksResult = await db
       .select()
       .from(tasks)
       .leftJoin(projects, eq(tasks.projectId, projects.id))
-      .where(eq(tasks.relatedAssociateId, id))
+      .where(or(eq(tasks.relatedAssociateId, id), eq(tasks.associateId, id)))
       .orderBy(desc(tasks.createdAt));
 
     return {
       ...associate,
-      projects: projectAssociateResults.map(r => r.projects!).filter(Boolean),
+      projects: projectAssociateResults,
       tasks: associateTasksResult.map(r => ({
         ...r.tasks,
         project: r.projects || undefined,
@@ -1105,8 +1107,14 @@ export class DatabaseStorage implements IStorage {
   }
 
   async deleteAssociate(id: number): Promise<boolean> {
-    const result = await db.delete(associates).where(eq(associates.id, id));
-    return (result.rowCount ?? 0) > 0;
+    return db.transaction(async tx => {
+      const [existing] = await tx.select().from(associates).where(eq(associates.id, id)).for("update");
+      if (!existing) return false;
+      const links = await associateLinks(tx, id);
+      if (links.length) throw new MunicipalWorkflowError("Still linked to " + links.map(l => l.label).join(", "));
+      await tx.delete(associates).where(eq(associates.id, id));
+      return true;
+    });
   }
 
   // Project Associates

@@ -1,6 +1,6 @@
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import {
-  associates, checklistInstances, checklistTemplates, projects,
+  documents, associates, checklistInstances, checklistTemplates, projects,
   type Associate, type InsertAssociate, type InsertChecklistTemplate, type InsertProject,
 } from "@shared/schema";
 import { findPermitDefault, permitChecklistItemsSchema, permitTypeKey } from "@shared/municipal-permits";
@@ -91,6 +91,10 @@ async function validateAssociate(tx: Transaction, fields: Partial<InsertAssociat
     await requireMunicipality(tx, parent);
   }
 
+  if (previous?.parentAssociateId && parent == null && type !== "municipality") {
+    const [linked] = await tx.select().from(checklistTemplates).where(eq(checklistTemplates.municipalityId, previous.id));
+    if (linked) throw new MunicipalWorkflowError("Remove department defaults before unlinking this department.");
+  }
   if (previous?.type === "municipality" && type !== "municipality") {
     const { rows } = await tx.execute(sql`
       SELECT EXISTS (SELECT 1 FROM associates WHERE parent_associate_id = ${previous.id})
@@ -129,8 +133,17 @@ async function validateDefault(tx: Transaction, template: Partial<InsertChecklis
     throw new MunicipalWorkflowError("A default checklist needs both a municipality and a permit type.");
   }
   if (!template.name?.trim()) throw new MunicipalWorkflowError("Enter a checklist name.");
-  permitChecklistItemsSchema.parse(template.items);
-  await requireMunicipality(tx, template.municipalityId);
+  const items = permitChecklistItemsSchema.parse(template.items);
+  const [owner] = await tx.select().from(associates).where(eq(associates.id, template.municipalityId)).for("share");
+  if (!owner || (owner.type !== "municipality" && !owner.parentAssociateId)) {
+    throw new MunicipalWorkflowError("Select an existing municipality or linked department.");
+  }
+  const refs = new Set(items.flatMap(item => item.referenceId ? [item.referenceId] : []));
+  if (refs.size) {
+    const files = await tx.select({ id: documents.id }).from(documents)
+      .where(and(eq(documents.associateId, owner.id), inArray(documents.id, Array.from(refs))));
+    if (files.length !== refs.size) throw new MunicipalWorkflowError("Choose reference documents from this associate.");
+  }
   if (previous?.municipalityId === template.municipalityId && previous.permitType != null &&
       permitTypeKey(previous.permitType) === permitTypeKey(template.permitType)) return;
   // Serialize changes to default labels within a municipality, so equivalent

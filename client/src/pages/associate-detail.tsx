@@ -36,6 +36,7 @@ export default function AssociateDetail() {
 
   const { data: associate, isLoading } = useQuery<AssociateWithRelations>({
     queryKey: ["/api/associates", associateId, "full"],
+    refetchOnMount: "always",
     enabled: !!associateId,
   });
 
@@ -70,7 +71,7 @@ export default function AssociateDetail() {
   }
 
   const pendingTasks = associate.tasks?.filter(t => t.status !== "done" && t.status !== "cancelled") || [];
-  const completedTasks = associate.tasks?.filter(t => t.status === "done") || [];
+  const completedTasks = associate.tasks?.filter(t => t.status === "done" || t.status === "cancelled") || [];
   const linkedProjects = associate.projects || [];
   const parent = associates?.find((item) => item.id === associate.parentAssociateId);
   const departments = associates?.filter((item) => item.parentAssociateId === associate.id);
@@ -171,10 +172,11 @@ export default function AssociateDetail() {
                   )}
                 </CardContent>
               </Card>
-              <MunicipalChecklistDefaults municipalityId={associate.id} />
             </>
           )}
-          <Tabs defaultValue="tasks" className="w-full">
+          {(associate.type === "municipality" || associate.parentAssociateId != null) &&
+            <MunicipalChecklistDefaults key={associate.id} department={!!associate.parentAssociateId} municipalityId={associate.id} files={documents ?? []} />}
+          <Tabs defaultValue={new URLSearchParams(window.location.search).get("tab") === "folders" ? "folders" : "tasks"} className="w-full">
             <TabsList className="grid w-full grid-cols-3" data-testid="tabs-associate-sections">
               <TabsTrigger value="tasks" data-testid="tab-tasks">
                 <CheckSquare className="h-4 w-4 mr-2" />
@@ -201,15 +203,10 @@ export default function AssociateDetail() {
               )}
               {completedTasks.length > 0 && (
                 <div className="space-y-3">
-                  <h3 className="text-sm font-medium text-muted-foreground">Completed Tasks</h3>
-                  {completedTasks.slice(0, 5).map((task) => (
+                  <h3 className="text-sm font-medium text-muted-foreground">Completed or cancelled tasks</h3>
+                  {completedTasks.map((task) => (
                     <TaskCard key={task.id} task={task} />
                   ))}
-                  {completedTasks.length > 5 && (
-                    <p className="text-sm text-muted-foreground text-center">
-                      + {completedTasks.length - 5} more completed tasks
-                    </p>
-                  )}
                 </div>
               )}
               {associate.tasks?.length === 0 && (
