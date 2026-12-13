@@ -179,6 +179,12 @@ export default function Associates() {
     },
   });
 
+  const dependencies = useQuery<{ links: { label: string; href: string }[] }>({
+    queryKey: ["/api/associates", deletingAssociate?.id, "deletion-review"],
+    enabled: !!deletingAssociate,
+    staleTime: 0,
+    queryFn: async () => (await apiRequest("GET", "/api/associates/" + deletingAssociate!.id)).json(),
+  });
   const deleteMutation = useMutation({
     mutationFn: async (id: number) => {
       return await apiRequest("DELETE", `/api/associates/${id}`);
@@ -575,16 +581,21 @@ export default function Associates() {
       )}
 
       <AlertDialog open={!!deletingAssociate} onOpenChange={() => setDeletingAssociate(null)}>
-        <AlertDialogContent>
+        <AlertDialogContent className="max-h-[85dvh] overflow-y-auto">
           <AlertDialogHeader>
             <AlertDialogTitle>Delete Associate</AlertDialogTitle>
             <AlertDialogDescription>
-              Are you sure you want to delete "{deletingAssociate?.name}"? This action cannot be undone.
+              {dependencies.isFetching ? "Checking linked records…" : dependencies.isError ? "Could not verify links. Reopen to retry." :
+                dependencies.data?.links?.length ? "Unlink these records before deleting this associate." :
+                `Delete "${deletingAssociate?.name}"? This action cannot be undone.`}
+
             </AlertDialogDescription>
           </AlertDialogHeader>
+          {dependencies.data?.links?.map((link, i) => <Link key={i} className="underline text-sm" href={link.href}>{link.label}</Link>)}
           <AlertDialogFooter>
             <AlertDialogCancel>Cancel</AlertDialogCancel>
             <AlertDialogAction
+              disabled={dependencies.isFetching || dependencies.isError || dependencies.data?.links?.length !== 0 || deleteMutation.isPending}
               onClick={() => deletingAssociate && deleteMutation.mutate(deletingAssociate.id)}
               className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
             >

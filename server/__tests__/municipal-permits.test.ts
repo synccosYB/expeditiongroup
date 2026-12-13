@@ -1,3 +1,4 @@
+import { associateLinks } from "../associate-links";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { PGlite } from "@electric-sql/pglite";
@@ -70,14 +71,42 @@ test("municipal workflows on an existing database", async (t) => {
   await assert.rejects(createPermitTemplate(serviceDb, {
     municipalityId: ramapo.id, permitType: "Building", name: "Empty", items: [],
   }));
+  await pg.exec(`
+    CREATE TABLE documents (id integer, associate_id integer, file_name text);
+    CREATE TABLE folders (associate_id integer, name text);
+    CREATE TABLE notes (id integer, associate_id integer, project_id integer);
+    CREATE TABLE tasks (id integer, title text, project_id integer, related_associate_id integer, associate_id integer);
+    CREATE TABLE project_associates (project_id integer, associate_id integer);
+    INSERT INTO documents VALUES (11, ${clerk.id}, 'Sample.pdf');
+  `);
+  const dept = await createPermitTemplate(serviceDb, {
+    municipalityId: clerk.id, permitType: "Building", name: "Clerk forms",
+    items: [{ id: "form", kind: "document", text: "Signed form", referenceId: 11 }],
+  });
+  await assert.rejects(updateMunicipalAssociate(serviceDb, clerk.id, { parentAssociateId: null }), /department defaults/);
   await assert.rejects(createPermitTemplate(serviceDb, {
-    municipalityId: clerk.id, permitType: "Building", name: "Invalid municipality", items: template.items,
+    municipalityId: other.id, permitType: "Building", name: "Wrong reference", items: dept.items,
+  }), /reference documents/);
+  const dependencies = (id: number) => associateLinks(database as unknown as Parameters<typeof associateLinks>[0], id);
+  assert.deepEqual((await dependencies(clerk.id)).map(d => d.label), ["Default checklist · Clerk forms", "Document · Sample.pdf"]);
+  assert.deepEqual(await dependencies(other.id), []);
+  const standalone = await createMunicipalAssociate(serviceDb, { name: "Standalone", type: "engineer" });
+  await assert.rejects(createPermitTemplate(serviceDb, {
+    municipalityId: standalone.id, permitType: "Building", name: "Invalid municipality", items: template.items,
   }), /existing municipality/);
 
   const create = (name: string, municipalityId: number, permitType: string) =>
     createPermitProject(serviceDb, insertProjectSchema.parse({ clientId: 1, name, municipalityId, permitType }));
 
   const matched = await create("Road project", ramapo.id, " ROAD OPENING ");
+  assert.ok((await dependencies(ramapo.id)).some(d => d.href === "/projects/" + matched.id));
+  await pg.exec(`
+    INSERT INTO project_associates VALUES (${matched.id}, ${ramapo.id});
+    INSERT INTO tasks VALUES (1, 'Inspect', ${matched.id}, NULL, ${ramapo.id}), (2, 'Review', ${matched.id}, ${clerk.id}, NULL);
+  `);
+  assert.equal((await dependencies(ramapo.id)).filter(d => d.label.startsWith("Project")).length, 1);
+  assert.ok((await dependencies(ramapo.id)).some(d => d.label === "Task · Inspect"));
+  assert.ok((await dependencies(clerk.id)).some(d => d.label === "Task · Review"));
   assert.equal(matched.municipality, "Town of Ramapo");
   assert.ok("defaultChecklistId" in matched);
   const [copy] = await database.select().from(checklistInstances).where(eq(checklistInstances.projectId, matched.id));

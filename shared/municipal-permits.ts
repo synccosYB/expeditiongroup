@@ -31,5 +31,7 @@ export const permitTypeSchema = z.string()
 export const permitChecklistItemsSchema = z.array(z.object({
   id: z.string().min(1),
   text: z.string().trim().min(1, "Enter a checklist item"),
+  kind: z.enum(["item", "document"]).optional(),
+  referenceId: z.number().int().positive().optional(),
   completed: z.boolean().default(false),
 })).min(1, "Add at least one checklist item");
