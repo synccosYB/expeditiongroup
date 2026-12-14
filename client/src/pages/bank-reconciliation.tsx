@@ -33,7 +33,7 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
-import { ArrowLeft, Check, X, AlertTriangle, CheckCircle, Loader2, DollarSign, ExternalLink } from "lucide-react";
+import { ArrowLeft, Check, X, AlertTriangle, CheckCircle, Loader2, DollarSign, ExternalLink, Undo2 } from "lucide-react";
 import { format } from "date-fns";
 import { formatDateForInput, parseLocalDateFromISO } from "@/lib/dateUtils";
 import type { BankAccount, BankTransaction, BankReconciliation } from "@shared/schema";
@@ -232,6 +232,32 @@ export default function BankReconciliationPage() {
     refetchOnWindowFocus: "always",
   });
 
+  const latestCompletedReconciliationId = reconciliations
+    ?.filter((rec) => rec.status === "completed")
+    .sort((a, b) => new Date(b.statementDate).getTime() - new Date(a.statementDate).getTime() || b.id - a.id)[0]?.id;
+
+  const undoReconciliationMutation = useMutation({
+    mutationFn: async (reconciliationId: number) => {
+      return await apiRequest("POST", "/api/reconciliations/" + reconciliationId + "/undo");
+    },
+    onSuccess: async () => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["/api/bank-accounts", accountId, "reconciliations"] }),
+        queryClient.invalidateQueries({ queryKey: ["/api/bank-accounts", accountId, "transactions"] }),
+        queryClient.invalidateQueries({ queryKey: ["/api/bank-accounts", accountId] }),
+        queryClient.invalidateQueries({ queryKey: ["/api/bank-accounts"] }),
+      ]);
+      toast({ title: "Reconciliation undone", description: "The reconciliation was reopened. Its bank transactions were preserved and are available to reconcile again." });
+    },
+    onError: (error) => {
+      if (isUnauthorizedError(error)) {
+        toast({ title: "Unauthorized", description: "You are logged out. Logging in again...", variant: "destructive" });
+        setTimeout(() => setLocation("/auth"), 500);
+        return;
+      }
+      toast({ title: "Unable to undo reconciliation", description: error instanceof Error ? error.message : "The latest completed reconciliation could not be undone.", variant: "destructive" });
+    },
+  });
   const createReconciliationMutation = useMutation({
     mutationFn: async (data: { statementDate: Date; statementEndingBalance: string }) => {
       return await apiRequest("POST", `/api/bank-accounts/${accountId}/reconciliations`, {
@@ -571,16 +597,35 @@ export default function BankReconciliationPage() {
                           Balance: ${parseFloat(rec.statementEndingBalance).toLocaleString("en-US", { minimumFractionDigits: 2 })}
                         </p>
                       </div>
-                      <Badge variant={rec.status === "completed" ? "default" : "secondary"}>
-                        {rec.status === "completed" ? (
-                          <>
-                            <CheckCircle className="mr-1 h-3 w-3" />
-                            Completed
-                          </>
-                        ) : (
-                          "In Progress"
+                      <div className="flex items-center gap-2">
+                        <Badge variant={rec.status === "completed" ? "default" : "secondary"}>
+                          {rec.status === "completed" ? (
+                            <>
+                              <CheckCircle className="mr-1 h-3 w-3" />
+                              Completed
+                            </>
+                          ) : (
+                            "In Progress"
+                          )}
+                        </Badge>
+                        {rec.status === "completed" && rec.id === latestCompletedReconciliationId && (
+                          <Button
+                            size="sm"
+                            variant="destructive"
+                            disabled={undoReconciliationMutation.isPending}
+                            data-testid={"button-undo-reconciliation-" + rec.id}
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              if (window.confirm("Undo this latest reconciliation? The reconciliation will be reopened, all bank transactions will remain in the register, and the previous opening balance will be restored.")) {
+                                undoReconciliationMutation.mutate(rec.id);
+                              }
+                            }}
+                          >
+                            {undoReconciliationMutation.isPending ? <Loader2 className="mr-1 h-3 w-3 animate-spin" /> : <Undo2 className="mr-1 h-3 w-3" />}
+                            Undo
+                          </Button>
                         )}
-                      </Badge>
+                      </div>
                     </div>
                   ))}
                 </div>
