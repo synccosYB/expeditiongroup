@@ -17,7 +17,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { ArrowLeft, CheckCircle, Loader2, Pencil, Trash2, Save, X } from "lucide-react";
+import { ArrowLeft, CheckCircle, Loader2, Pencil, Undo2, Save, X } from "lucide-react";
 import { format } from "date-fns";
 import { parseLocalDateFromISO, formatDateForInput } from "@/lib/dateUtils";
 import type { BankReconciliation, BankTransaction } from "@shared/schema";
@@ -83,17 +83,17 @@ export default function ReconciliationDetail() {
     onError: (error) => toast({ title: "Unable to edit reconciliation", description: error instanceof Error ? error.message : "The latest reconciliation could not be updated.", variant: "destructive" }),
   });
 
-  const deleteMutation = useMutation({
-    mutationFn: async () => apiRequest("DELETE", `/api/reconciliations/${id}/completed`),
+  const undoMutation = useMutation({
+    mutationFn: async () => apiRequest("POST", `/api/reconciliations/${id}/undo`),
     onSuccess: async () => {
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ["/api/bank-accounts"] }),
         queryClient.invalidateQueries({ queryKey: ["/api/reconciliations"] }),
       ]);
-      toast({ title: "Reconciliation deleted", description: "Its transactions are available to reconcile again and the prior opening balance was restored." });
+      toast({ title: "Reconciliation undone", description: "Underlying bank transactions were retained and are available to reconcile again. The prior opening balance was restored." });
       navigate(`/bank-reconciliation/${reconciliation!.bankAccountId}`);
     },
-    onError: (error) => toast({ title: "Unable to delete reconciliation", description: error instanceof Error ? error.message : "The latest reconciliation could not be deleted.", variant: "destructive" }),
+    onError: (error) => toast({ title: "Unable to undo reconciliation", description: error instanceof Error ? error.message : "The latest reconciliation could not be deleted.", variant: "destructive" }),
   });
 
   const openingBalance = (() => {
@@ -167,9 +167,9 @@ export default function ReconciliationDetail() {
               setEditing(true);
             }} data-testid="button-edit-reconciliation"><Pencil className="mr-2 h-4 w-4" />Edit</Button>
             <Button variant="destructive" onClick={() => {
-              if (window.confirm("Delete this latest reconciliation? Its transactions will become unreconciled and the prior opening balance will be restored.")) deleteMutation.mutate();
-            }} disabled={deleteMutation.isPending} data-testid="button-delete-reconciliation">
-              {deleteMutation.isPending ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Trash2 className="mr-2 h-4 w-4" />}Delete
+              if (window.confirm("Undo this latest reconciliation? Its bank transactions will remain in the register, become available to reconcile again, and the prior opening balance will be restored.")) undoMutation.mutate();
+            }} disabled={deleteMutation.isPending} data-testid="button-undo-reconciliation">
+              {deleteMutation.isPending ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Undo2 className="mr-2 h-4 w-4" />}Undo Reconciliation
             </Button>
           </div>
         )}
