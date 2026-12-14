@@ -471,6 +471,8 @@ export interface IStorage {
   getBankReconciliation(id: number): Promise<BankReconciliation | undefined>;
   createBankReconciliation(reconciliation: InsertBankReconciliation): Promise<BankReconciliation>;
   updateBankReconciliation(id: number, reconciliation: Partial<InsertBankReconciliation>): Promise<BankReconciliation | undefined>;
+  updateLatestCompletedBankReconciliation(id: number, changes: { statementDate: Date; statementEndingBalance: string; notes?: string | null }, userId: string): Promise<BankReconciliation | undefined>;
+  undoLatestCompletedBankReconciliation(id: number, userId: string): Promise<boolean>;
   updateBankReconciliationActivityDate(id: number): Promise<BankReconciliation | undefined>;
   completeBankReconciliation(id: number, userId: string): Promise<BankReconciliation | undefined>;
   getTransactionsByReconciliationId(reconciliationId: number): Promise<BankTransaction[]>;
@@ -3321,6 +3323,132 @@ export class DatabaseStorage implements IStorage {
       .where(eq(bankReconciliations.id, id))
       .returning();
     return updated;
+  }
+
+  async updateLatestCompletedBankReconciliation(
+    id: number,
+    changes: { statementDate: Date; statementEndingBalance: string; notes?: string | null },
+    userId: string
+  ): Promise<BankReconciliation | undefined> {
+    return await db.transaction(async (tx) => {
+      const [current] = await tx.select().from(bankReconciliations).where(eq(bankReconciliations.id, id)).for("update");
+      if (!current || current.status !== "completed") return undefined;
+
+      const history = await tx.select().from(bankReconciliations)
+        .where(and(eq(bankReconciliations.bankAccountId, current.bankAccountId), eq(bankReconciliations.status, "completed")))
+        .orderBy(desc(bankReconciliations.statementDate), desc(bankReconciliations.id));
+      if (history[0]?.id !== id) throw new Error("Only the latest completed reconciliation can be edited.");
+
+      const previous = history.find((item) => item.id !== id);
+      if (previous && changes.statementDate.getTime() < new Date(previous.statementDate).getTime()) {
+        throw new Error("The statement date cannot be earlier than the previous reconciliation.");
+      }
+
+      const [account] = await tx.select().from(bankAccounts).where(eq(bankAccounts.id, current.bankAccountId)).for("update");
+      if (!account) throw new Error("Bank account not found.");
+      const originalTransactions = await tx.select().from(bankTransactions).where(eq(bankTransactions.reconciliationId, id));
+      const creditCard = account.accountType === "credit_card";
+      const originalMovement = originalTransactions.reduce((sum, transaction) => {
+        const amount = Number(transaction.amount || 0);
+        const isCredit = transaction.transactionType === "deposit" || transaction.transactionType === "refund";
+        return sum + (isCredit !== creditCard ? amount : -amount);
+      }, 0);
+      const openingBalance = previous
+        ? Number(previous.statementEndingBalance || 0)
+        : Number(account.openingBalance || 0) - originalMovement;
+
+      // Rebuild this reconciliation's membership for the edited statement date.
+      await tx.update(bankTransactions).set({ isReconciled: false, reconciliationId: null, updatedAt: new Date() })
+        .where(and(eq(bankTransactions.reconciliationId, id), sql`${bankTransactions.transactionDate} > ${changes.statementDate}`));
+      await tx.update(bankTransactions).set({ isReconciled: true, reconciliationId: id, updatedAt: new Date() })
+        .where(and(
+          eq(bankTransactions.bankAccountId, current.bankAccountId),
+          eq(bankTransactions.isCleared, true),
+          eq(bankTransactions.isReconciled, false),
+          lte(bankTransactions.transactionDate, changes.statementDate)
+        ));
+
+      const linkedTransactions = await tx.select().from(bankTransactions).where(eq(bankTransactions.reconciliationId, id));
+      const movement = linkedTransactions.reduce((sum, transaction) => {
+        const amount = Number(transaction.amount || 0);
+        const isCredit = transaction.transactionType === "deposit" || transaction.transactionType === "refund";
+        return sum + (isCredit !== creditCard ? amount : -amount);
+      }, 0);
+      const clearedBalance = openingBalance + movement;
+      const endingBalance = Number(changes.statementEndingBalance);
+      const difference = endingBalance - clearedBalance;
+
+      const [updated] = await tx.update(bankReconciliations).set({
+        statementDate: changes.statementDate,
+        statementEndingBalance: changes.statementEndingBalance,
+        notes: changes.notes ?? null,
+        clearedBalance: clearedBalance.toFixed(2),
+        difference: (Object.is(difference, -0) ? 0 : difference).toFixed(2),
+        updatedAt: new Date(),
+      }).where(eq(bankReconciliations.id, id)).returning();
+
+      await tx.update(bankAccounts).set({ openingBalance: changes.statementEndingBalance, updatedAt: new Date() })
+        .where(eq(bankAccounts.id, current.bankAccountId));
+      await tx.insert(auditLogs).values({
+        userId,
+        action: "update",
+        entityType: "bank_reconciliation",
+        entityId: String(id),
+        description: "Edited the latest completed bank reconciliation.",
+        metadata: { before: { statementDate: current.statementDate, statementEndingBalance: current.statementEndingBalance, notes: current.notes }, after: changes },
+      });
+      return updated;
+    });
+  }
+
+  async undoLatestCompletedBankReconciliation(id: number, userId: string): Promise<boolean> {
+    return await db.transaction(async (tx) => {
+      const [current] = await tx.select().from(bankReconciliations).where(eq(bankReconciliations.id, id)).for("update");
+      if (!current || current.status !== "completed") return false;
+
+      const history = await tx.select().from(bankReconciliations)
+        .where(and(eq(bankReconciliations.bankAccountId, current.bankAccountId), eq(bankReconciliations.status, "completed")))
+        .orderBy(desc(bankReconciliations.statementDate), desc(bankReconciliations.id));
+      if (history[0]?.id !== id) throw new Error("Only the latest completed reconciliation can be undone.");
+
+      const [account] = await tx.select().from(bankAccounts).where(eq(bankAccounts.id, current.bankAccountId)).for("update");
+      if (!account) throw new Error("Bank account not found.");
+      const linkedTransactions = await tx.select().from(bankTransactions).where(eq(bankTransactions.reconciliationId, id));
+      const creditCard = account.accountType === "credit_card";
+      const movement = linkedTransactions.reduce((sum, transaction) => {
+        const amount = Number(transaction.amount || 0);
+        const isCredit = transaction.transactionType === "deposit" || transaction.transactionType === "refund";
+        return sum + (isCredit !== creditCard ? amount : -amount);
+      }, 0);
+      const previous = history[1];
+      const restoredOpeningBalance = previous
+        ? previous.statementEndingBalance
+        : (Number(account.openingBalance || 0) - movement).toFixed(2);
+
+      await tx.update(bankTransactions).set({ isReconciled: false, reconciliationId: null, updatedAt: new Date() })
+        .where(eq(bankTransactions.reconciliationId, id));
+      await tx.update(bankAccounts).set({ openingBalance: restoredOpeningBalance, updatedAt: new Date() })
+        .where(eq(bankAccounts.id, current.bankAccountId));
+      // Keep the reconciliation record as an in-progress draft so it can be resumed.
+      // Only the completion state and transaction reconciliation links are reversed.
+      await tx.update(bankReconciliations).set({
+        status: "in_progress",
+        completedAt: null,
+        completedByUserId: null,
+        clearedBalance: null,
+        difference: null,
+        updatedAt: new Date(),
+      }).where(eq(bankReconciliations.id, id));
+      await tx.insert(auditLogs).values({
+        userId,
+        action: "update",
+        entityType: "bank_reconciliation",
+        entityId: String(id),
+        description: "Undid the latest completed bank reconciliation; the reconciliation was reopened, underlying transactions were retained and made available to reconcile again.",
+        metadata: { bankAccountId: current.bankAccountId, statementDate: current.statementDate, statementEndingBalance: current.statementEndingBalance, restoredOpeningBalance },
+      });
+      return true;
+    });
   }
 
   async updateBankReconciliationActivityDate(id: number): Promise<BankReconciliation | undefined> {
