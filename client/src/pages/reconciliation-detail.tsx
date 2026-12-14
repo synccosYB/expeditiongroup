@@ -93,7 +93,7 @@ export default function ReconciliationDetail() {
       toast({ title: "Reconciliation undone", description: "Underlying bank transactions were retained and are available to reconcile again. The prior opening balance was restored." });
       navigate(`/bank-reconciliation/${reconciliation!.bankAccountId}`);
     },
-    onError: (error) => toast({ title: "Unable to undo reconciliation", description: error instanceof Error ? error.message : "The latest reconciliation could not be deleted.", variant: "destructive" }),
+    onError: (error) => toast({ title: "Unable to undo reconciliation", description: error instanceof Error ? error.message : "The latest reconciliation could not be undone.", variant: "destructive" }),
   });
 
   const openingBalance = (() => {
@@ -168,8 +168,8 @@ export default function ReconciliationDetail() {
             }} data-testid="button-edit-reconciliation"><Pencil className="mr-2 h-4 w-4" />Edit</Button>
             <Button variant="destructive" onClick={() => {
               if (window.confirm("Undo this latest reconciliation? Its bank transactions will remain in the register, become available to reconcile again, and the prior opening balance will be restored.")) undoMutation.mutate();
-            }} disabled={deleteMutation.isPending} data-testid="button-undo-reconciliation">
-              {deleteMutation.isPending ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Undo2 className="mr-2 h-4 w-4" />}Undo Reconciliation
+            }} disabled={undoMutation.isPending} data-testid="button-undo-reconciliation">
+              {undoMutation.isPending ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Undo2 className="mr-2 h-4 w-4" />}Undo Reconciliation
             </Button>
           </div>
         )}
@@ -202,7 +202,7 @@ export default function ReconciliationDetail() {
         </Card>
       )}
       {reconciliation.status === "completed" && !isLatestCompleted && (
-        <p className="text-sm text-muted-foreground">Only the latest completed reconciliation can be edited or deleted. Later reconciliations depend on this balance.</p>
+        <p className="text-sm text-muted-foreground">Only the latest completed reconciliation can be edited or undone. Later reconciliations depend on this balance.</p>
       )}
 
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-4">
