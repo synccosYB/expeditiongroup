@@ -3,6 +3,7 @@ on:
   pull_request:
     paths:
       - '**/*vendor-credit*'
+      - '**/*journal-bank*'
       - 'server/vendor-bill-payment-service.ts'
       - 'server/vendor-bill-expense-service.ts'
       - 'server/routes.ts'
@@ -26,4 +27,5 @@ jobs:
       - run: npm ci
       - run: npm run test:vendor-credits
       - run: npm run test:checks
+      - run: node --import tsx --test server/__tests__/journal-bank.test.ts
       - run: npm run build

@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
-import { queryClient, apiRequest, LIST_PAGE_REFETCH_INTERVAL_MS } from "@/lib/queryClient";
+import { queryClient, apiErrorMessage, apiRequest, LIST_PAGE_REFETCH_INTERVAL_MS } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { useParams, useLocation } from "wouter";
 import { isUnauthorizedError } from "@/lib/authUtils";
@@ -56,11 +56,13 @@ type TransactionWithRelations = BankTransaction & {
   linkedBillPaymentId?: number | null;
   linkedBillId?: number | null;
   linkedDepositId?: number | null;
+  linkedJournalEntryId?: number;
 };
 
 const INCOMING_TYPES = ["deposit", "refund"];
 
 function getLinkedRoute(transaction: TransactionWithRelations): string | null {
+  if (transaction.linkedJournalEntryId) return `/journal-entries?entry=${transaction.linkedJournalEntryId}`;
   if (transaction.linkedExpenseId) {
     return `/expenses?highlight=${transaction.linkedExpenseId}`;
   }
@@ -77,6 +79,7 @@ function getLinkedRoute(transaction: TransactionWithRelations): string | null {
 }
 
 function getLinkedLabel(transaction: TransactionWithRelations): string {
+  if (transaction.linkedJournalEntryId) return "View Journal Entry";
   if (transaction.linkedExpenseId) return "View Expense";
   if (transaction.linkedBillId) return "View Bill";
   if (transaction.linkedBillPaymentId) return "View Bill Payment";
@@ -348,7 +351,7 @@ export default function BankReconciliationPage() {
       }
       toast({
         title: "Error",
-        description: "Failed to complete reconciliation",
+        description: apiErrorMessage(error),
         variant: "destructive",
       });
     },

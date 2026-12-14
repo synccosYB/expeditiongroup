@@ -389,6 +389,7 @@ async function buildLedger(opts: {
   // 8) Bank transactions - cash side for ALL bank movements
   const bankTxRows = await db.select().from(bankTransactions);
   for (const t of bankTxRows) {
+    if (t.journalEntryLineId) continue; // The journal source already supplies both ledger sides.
     const cashAcc = sys.bankCashByBankId.get(t.bankAccountId);
     if (!cashAcc) continue;
     const amt = num(t.amount);

@@ -82,9 +82,13 @@ type TransactionWithRelations = BankTransaction & {
   linkedBillPaymentId?: number | null;
   linkedBillId?: number | null;
   linkedDepositId?: number | null;
+  linkedJournalEntryId?: number;
 };
 
 function getLinkedRecord(transaction: TransactionWithRelations) {
+  if (transaction.linkedJournalEntryId) {
+    return { href: `/journal-entries?entry=${transaction.linkedJournalEntryId}`, label: "Open journal entry" };
+  }
   if (transaction.linkedBillId) {
     return { href: `/bills/${transaction.linkedBillId}`, label: "Open bill" };
   }
@@ -1087,7 +1091,7 @@ export default function BankRegister() {
                                 </Link>
                               </DropdownMenuItem>
                             )}
-                            {!transaction.linkedBillPaymentId && (
+                            {!transaction.linkedBillPaymentId && !transaction.linkedJournalEntryId && (
                               <DropdownMenuItem onSelect={() => handleOpenDialog(transaction)}>
                                 <Pencil className="h-4 w-4 mr-2" />
                                 Edit

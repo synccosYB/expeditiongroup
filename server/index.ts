@@ -6,6 +6,7 @@ import { storage } from "./storage";
 import { db } from "./db";
 import { migrateLegacyMunicipalities, migrateMunicipalSchema } from "./municipal-schema";
 import { migrateVendorOverpaymentSchema } from "./vendor-overpayment-schema";
+import { migrateJournalBankTransactions } from "./journal-bank-service";
 import { restoreDemotedAdmins, ensureProtectedSuperAdmins } from "./accountRecovery";
 
 const app = express();
@@ -122,6 +123,7 @@ function runStartupMaintenance() {
   await migrateMunicipalSchema(db);
   await migrateLegacyMunicipalities(db);
   await migrateVendorOverpaymentSchema(db);
+  await migrateJournalBankTransactions(db);
   await registerRoutes(httpServer, app);
 
   app.use((err: any, _req: Request, res: Response, _next: NextFunction) => {
