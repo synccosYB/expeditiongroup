@@ -6673,6 +6673,42 @@ export async function registerRoutes(
     }
   });
 
+  app.patch("/api/reconciliations/:id/completed", isAuthenticated, async (req: any, res) => {
+    try {
+      const user = await storage.getUser(req.session.userId!);
+      if (user?.role !== "admin" && user?.role !== "super_admin") return res.status(403).json({ message: "Forbidden" });
+      const parsed = z.object({
+        statementDate: z.coerce.date(),
+        statementEndingBalance: z.string().trim().min(1).max(20).refine((value) => Number.isFinite(Number(value))),
+        notes: z.string().nullable().optional(),
+      }).parse(req.body);
+      const reconciliation = await storage.updateLatestCompletedBankReconciliation(parseInt(req.params.id), parsed);
+      if (!reconciliation) return res.status(404).json({ message: "Completed reconciliation not found" });
+      res.json(reconciliation);
+    } catch (error) {
+      if (error instanceof ZodError) return res.status(400).json({ message: "Invalid input", errors: error.errors });
+      const message = error instanceof Error ? error.message : "Failed to update reconciliation";
+      if (message.includes("Only the latest") || message.includes("cannot be earlier")) return res.status(409).json({ message });
+      console.error("Error updating completed reconciliation:", error);
+      res.status(500).json({ message: "Failed to update reconciliation" });
+    }
+  });
+
+  app.delete("/api/reconciliations/:id/completed", isAuthenticated, async (req: any, res) => {
+    try {
+      const user = await storage.getUser(req.session.userId!);
+      if (user?.role !== "admin" && user?.role !== "super_admin") return res.status(403).json({ message: "Forbidden" });
+      const deleted = await storage.deleteLatestCompletedBankReconciliation(parseInt(req.params.id));
+      if (!deleted) return res.status(404).json({ message: "Completed reconciliation not found" });
+      res.json({ success: true });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Failed to delete reconciliation";
+      if (message.includes("Only the latest")) return res.status(409).json({ message });
+      console.error("Error deleting completed reconciliation:", error);
+      res.status(500).json({ message: "Failed to delete reconciliation" });
+    }
+  });
+
   app.post("/api/reconciliations/:id/complete", isAuthenticated, async (req: any, res) => {
     try {
       const user = await storage.getUser(req.session.userId!);
