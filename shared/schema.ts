@@ -767,6 +767,7 @@ export const bankAccounts = pgTable("bank_accounts", {
 
 // Bank Transactions (Register entries)
 export const bankTransactions = pgTable("bank_transactions", {
+  journalEntryLineId: integer("journal_entry_line_id").unique().references((): AnyPgColumn => journalEntryLines.id),
   checkDetails: jsonb("check_details").$type<import("./checkwriter").CheckDetails>(),
   id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
   bankAccountId: integer("bank_account_id").notNull().references(() => bankAccounts.id, { onDelete: "cascade" }),
@@ -1673,7 +1674,7 @@ export const insertProposalItemSchema = createInsertSchema(proposalItems).omit({
 export const insertAccountSchema = createInsertSchema(accounts).omit({ id: true, createdAt: true, updatedAt: true });
 export const insertVendorSchema = createInsertSchema(vendors).omit({ id: true, createdAt: true, updatedAt: true });
 export const insertBankAccountSchema = createInsertSchema(bankAccounts).extend({ checkSignature: checkSignatureSchema.nullable().optional() }).omit({ id: true, createdAt: true, updatedAt: true });
-export const insertBankTransactionSchema = createInsertSchema(bankTransactions).omit({ id: true, createdAt: true, updatedAt: true, checkDetails: true }).extend({
+export const insertBankTransactionSchema = createInsertSchema(bankTransactions).omit({ id: true, createdAt: true, updatedAt: true, checkDetails: true, journalEntryLineId: true }).extend({
   transactionDate: requiredDateCoercion,
 });
 export const insertExpenseSchema = createInsertSchema(expenses).omit({ id: true, createdAt: true, updatedAt: true, rebilledAt: true }).extend({
@@ -1795,7 +1796,7 @@ export type InsertPayment = Omit<typeof payments.$inferInsert,
   "id" | "createdAt" | "updatedAt" | "depositedAt" | "retainerRequestId" |
   "retainerReceiptKey" | "retainerVoidedAt" | "retainerVoidedByUserId">;
 export type Payment = typeof payments.$inferSelect;
-export type InsertJournalEntry = z.infer<typeof insertJournalEntrySchema>;
+export type InsertJournalEntry = typeof journalEntries.$inferInsert;
 export type JournalEntry = typeof journalEntries.$inferSelect;
-export type InsertJournalEntryLine = z.infer<typeof insertJournalEntryLineSchema>;
+export type InsertJournalEntryLine = Omit<typeof journalEntryLines.$inferInsert, "journalEntryId">;
 export type JournalEntryLine = typeof journalEntryLines.$inferSelect;

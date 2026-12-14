@@ -1,5 +1,6 @@
 import { associateLinks } from "./associate-links";
 import { VendorCreditError } from "./vendor-credit-service";
+import { JournalBankConflict, createJournal, changeJournalStatus } from "./journal-bank-service";
 
 import {
   MunicipalWorkflowError, createMunicipalAssociate, createPermitProject, createPermitTemplate,
@@ -433,7 +434,7 @@ export interface IStorage {
   deleteBankAccount(id: number): Promise<boolean>;
 
   // Bookkeeping - Bank Transactions
-  getBankTransactions(bankAccountId?: number): Promise<(BankTransaction & { vendor?: Vendor; account?: Account; linkedSource?: { type: string; id: number; billId?: number } })[]>;
+  getBankTransactions(bankAccountId?: number): Promise<(BankTransaction & { vendor?: Vendor; account?: Account; linkedJournalEntryId?: number; linkedSource?: { type: string; id: number; billId?: number } })[]>;
   getBankTransaction(id: number): Promise<BankTransaction | undefined>;
   createBankTransaction(transaction: InsertBankTransaction): Promise<BankTransaction>;
   updateBankTransaction(id: number, transaction: Partial<InsertBankTransaction>): Promise<BankTransaction | undefined>;
@@ -496,11 +497,11 @@ export interface IStorage {
   getDeposits(): Promise<(Deposit & { bankAccount: BankAccount; payments: Payment[] })[]>;
   getDeposit(id: number): Promise<(Deposit & { bankAccount: BankAccount; payments: (Payment & { client: Client; invoice?: Invoice })[] }) | undefined>;
   // General Journal Entries
-  getJournalEntries(): Promise<(JournalEntry & { lines: (JournalEntryLine & { account: Account })[] })[]>;
-  getJournalEntry(id: number): Promise<(JournalEntry & { lines: (JournalEntryLine & { account: Account })[] }) | undefined>;
+  getJournalEntries(): Promise<(JournalEntry & { reconciliationLocked: boolean; lines: (JournalEntryLine & { account: Account })[] })[]>;
+  getJournalEntry(id: number): Promise<(JournalEntry & { reconciliationLocked: boolean; lines: (JournalEntryLine & { account: Account })[] }) | undefined>;
   createJournalEntry(entry: InsertJournalEntry, lines: InsertJournalEntryLine[]): Promise<JournalEntry & { lines: JournalEntryLine[] }>;
-  updateJournalEntry(id: number, entry: Partial<InsertJournalEntry>): Promise<JournalEntry | undefined>;
-  deleteJournalEntry(id: number): Promise<boolean>;
+  updateJournalEntry(id: number, status: "posted" | "void", actor: string): Promise<JournalEntry | undefined>;
+  deleteJournalEntry(id: number, actor: string): Promise<boolean>;
   getNextJournalEntryNumber(): Promise<string>;
 }
 
@@ -2866,17 +2867,26 @@ export class DatabaseStorage implements IStorage {
   }
 
   async deleteBankAccount(id: number): Promise<boolean> {
-    const result = await db.delete(bankAccounts).where(eq(bankAccounts.id, id));
-    return (result.rowCount ?? 0) > 0;
+    return db.transaction(async tx => {
+      const [bank] = await tx.select({ id: bankAccounts.id }).from(bankAccounts).where(eq(bankAccounts.id, id)).for("update");
+      if (!bank) return false;
+      const [journal] = await tx.select({ id: bankTransactions.id }).from(bankTransactions).where(and(
+        eq(bankTransactions.bankAccountId, id), isNotNull(bankTransactions.journalEntryLineId),
+      )).limit(1);
+      if (journal) throw new JournalBankConflict("This bank account has journal transactions. Manage the journal entries before deleting the account.");
+      await tx.delete(bankAccounts).where(eq(bankAccounts.id, id));
+      return true;
+    });
   }
 
   // Bookkeeping - Bank Transactions
-  async getBankTransactions(bankAccountId?: number): Promise<(BankTransaction & { vendor?: Vendor; account?: Account; linkedSource?: { type: string; id: number; billId?: number } })[]> {
+  async getBankTransactions(bankAccountId?: number) {
     let query = db
       .select()
       .from(bankTransactions)
       .leftJoin(vendors, eq(bankTransactions.vendorId, vendors.id))
       .leftJoin(accounts, eq(bankTransactions.accountId, accounts.id))
+      .leftJoin(journalEntryLines, eq(bankTransactions.journalEntryLineId, journalEntryLines.id))
       .orderBy(desc(bankTransactions.transactionDate));
     
     if (bankAccountId) {
@@ -2961,6 +2971,7 @@ export class DatabaseStorage implements IStorage {
       ...r.bank_transactions,
       vendor: r.vendors || undefined,
       account: r.accounts || undefined,
+      linkedJournalEntryId: r.journal_entry_lines?.journalEntryId,
       linkedSource: sourceMap.get(r.bank_transactions.id),
     }));
   }
@@ -3487,6 +3498,25 @@ export class DatabaseStorage implements IStorage {
 
   async completeBankReconciliation(id: number, userId: string): Promise<BankReconciliation | undefined> {
     return await db.transaction(async (tx) => {
+      const [current] = await tx.select().from(bankReconciliations).where(eq(bankReconciliations.id, id)).for("update");
+      if (!current || current.status !== "in_progress") return undefined;
+      const [account] = await tx.select().from(bankAccounts).where(eq(bankAccounts.id, current.bankAccountId)).for("update");
+      if (!account) return undefined;
+      const eligible = and(
+        eq(bankTransactions.bankAccountId, current.bankAccountId),
+        eq(bankTransactions.isCleared, true),
+        eq(bankTransactions.isReconciled, false),
+        lte(bankTransactions.transactionDate, current.statementDate),
+      );
+      const cleared = await tx.select().from(bankTransactions).where(eligible).for("update");
+      const creditCard = account.accountType === "credit_card";
+      const endingCents = cleared.reduce((sum, transaction) => {
+        const isCredit = transaction.transactionType === "deposit" || transaction.transactionType === "refund";
+        const cents = Math.round(Number(transaction.amount) * 100);
+        return sum + (isCredit !== creditCard ? cents : -cents);
+      }, Math.round(Number(account.openingBalance || 0) * 100));
+      if (endingCents !== Math.round(Number(current.statementEndingBalance) * 100))
+        throw new JournalBankConflict("Cleared transactions no longer match the statement balance. Refresh and review the reconciliation.");
       const [updated] = await tx
         .update(bankReconciliations)
         .set({ status: 'completed', completedAt: new Date(), completedByUserId: userId, updatedAt: new Date() })
@@ -3497,14 +3527,7 @@ export class DatabaseStorage implements IStorage {
         await tx
           .update(bankTransactions)
           .set({ isReconciled: true, reconciliationId: id, updatedAt: new Date() })
-          .where(
-            and(
-              eq(bankTransactions.bankAccountId, updated.bankAccountId),
-              eq(bankTransactions.isCleared, true),
-              eq(bankTransactions.isReconciled, false),
-              lte(bankTransactions.transactionDate, updated.statementDate)
-            )
-          );
+          .where(eligible);
 
         await tx
           .update(bankAccounts)
@@ -3676,7 +3699,19 @@ export class DatabaseStorage implements IStorage {
   }
 
   // General Journal Entries
-  async getJournalEntries(): Promise<(JournalEntry & { lines: (JournalEntryLine & { account: Account })[] })[]> {
+  private async lockedJournalEntries(id?: number) {
+    const rows = await db.selectDistinct({ id: journalEntryLines.journalEntryId }).from(journalEntryLines)
+      .innerJoin(bankTransactions, eq(bankTransactions.journalEntryLineId, journalEntryLines.id))
+      .leftJoin(bankReconciliations, eq(bankReconciliations.id, bankTransactions.reconciliationId))
+      .where(and(
+        id === undefined ? undefined : eq(journalEntryLines.journalEntryId, id),
+        or(eq(bankReconciliations.status, "completed"), and(isNull(bankReconciliations.id), eq(bankTransactions.isReconciled, true))),
+      ));
+    return new Set(rows.map(row => row.id));
+  }
+
+  async getJournalEntries() {
+    const lockedEntries = await this.lockedJournalEntries();
     const allEntries = await db.select().from(journalEntries).orderBy(desc(journalEntries.entryDate));
     const result = [];
     for (const entry of allEntries) {
@@ -3687,13 +3722,14 @@ export class DatabaseStorage implements IStorage {
         .innerJoin(accounts, eq(journalEntryLines.accountId, accounts.id));
       result.push({
         ...entry,
+        reconciliationLocked: lockedEntries.has(entry.id),
         lines: lines.map(l => ({ ...l.journal_entry_lines, account: l.accounts })),
       });
     }
     return result;
   }
 
-  async getJournalEntry(id: number): Promise<(JournalEntry & { lines: (JournalEntryLine & { account: Account })[] }) | undefined> {
+  async getJournalEntry(id: number) {
     const [entry] = await db.select().from(journalEntries).where(eq(journalEntries.id, id));
     if (!entry) return undefined;
     const lines = await db
@@ -3703,32 +3739,21 @@ export class DatabaseStorage implements IStorage {
       .innerJoin(accounts, eq(journalEntryLines.accountId, accounts.id));
     return {
       ...entry,
+      reconciliationLocked: (await this.lockedJournalEntries(id)).has(id),
       lines: lines.map(l => ({ ...l.journal_entry_lines, account: l.accounts })),
     };
   }
 
   async createJournalEntry(entry: InsertJournalEntry, lines: InsertJournalEntryLine[]): Promise<JournalEntry & { lines: JournalEntryLine[] }> {
-    const [newEntry] = await db.insert(journalEntries).values(entry).returning();
-    const createdLines: JournalEntryLine[] = [];
-    for (const line of lines) {
-      const [newLine] = await db.insert(journalEntryLines).values({ ...line, journalEntryId: newEntry.id }).returning();
-      createdLines.push(newLine);
-    }
-    return { ...newEntry, lines: createdLines };
+    return createJournal(db, entry, lines);
   }
 
-  async updateJournalEntry(id: number, entry: Partial<InsertJournalEntry>): Promise<JournalEntry | undefined> {
-    const [updated] = await db
-      .update(journalEntries)
-      .set({ ...entry, updatedAt: new Date() })
-      .where(eq(journalEntries.id, id))
-      .returning();
-    return updated;
+  async updateJournalEntry(id: number, status: "posted" | "void", actor: string): Promise<JournalEntry | undefined> {
+    return changeJournalStatus(db, id, status, actor);
   }
 
-  async deleteJournalEntry(id: number): Promise<boolean> {
-    const result = await db.delete(journalEntries).where(eq(journalEntries.id, id));
-    return (result.rowCount ?? 0) > 0;
+  async deleteJournalEntry(id: number, actor: string): Promise<boolean> {
+    return Boolean(await changeJournalStatus(db, id, "delete", actor));
   }
 
   async getNextJournalEntryNumber(): Promise<string> {

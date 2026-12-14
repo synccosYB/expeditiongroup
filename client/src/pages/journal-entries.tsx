@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react";
-import { useLocation } from "wouter";
+import { useLocation, useSearch } from "wouter";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -57,6 +57,7 @@ import { parseLocalDateFromISO, formatDateForInput } from "@/lib/dateUtils";
 import type { Account, JournalEntry, JournalEntryLine } from "@shared/schema";
 
 type JournalEntryWithLines = JournalEntry & {
+  reconciliationLocked: boolean;
   lines: (JournalEntryLine & { account: Account })[];
 };
 
@@ -105,6 +106,7 @@ function formatDate(date: string | Date | null) {
 
 export default function JournalEntries() {
   const [, setLocation] = useLocation();
+  const requestedEntryId = Number(new URLSearchParams(useSearch()).get("entry"));
   const { toast } = useToast();
   const [searchQuery, setSearchQuery] = useState("");
   const [isCreateOpen, setIsCreateOpen] = useState(false);
@@ -120,6 +122,17 @@ export default function JournalEntries() {
     refetchInterval: LIST_PAGE_REFETCH_INTERVAL_MS,
     refetchOnWindowFocus: "always",
   });
+  useEffect(() => {
+    if (!requestedEntryId || !entries) return;
+    const selected = entries.find(entry => entry.id === requestedEntryId);
+    if (selected) setViewingEntry(selected);
+    setLocation("/journal-entries", { replace: true });
+  }, [entries, requestedEntryId, setLocation]);
+
+  const refreshJournal = () => {
+    for (const endpoint of ["/api/journal-entries", "/api/bank-accounts", "/api/bank-transactions", "/api/reconciliations", "/api/reports"])
+      void queryClient.invalidateQueries({ queryKey: [endpoint] });
+  };
 
   const { data: accounts } = useQuery<Account[]>({
     queryKey: ["/api/accounts"],
@@ -165,8 +178,7 @@ export default function JournalEntries() {
       return await apiRequest("POST", "/api/journal-entries", data);
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["/api/journal-entries"] });
-      queryClient.invalidateQueries({ queryKey: ["/api/journal-entries/next-number"] });
+      refreshJournal();
       toast({ title: "Journal entry created successfully" });
       setIsCreateOpen(false);
       resetForm();
@@ -179,7 +191,7 @@ export default function JournalEntries() {
       return await apiRequest("PATCH", `/api/journal-entries/${id}`, data);
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["/api/journal-entries"] });
+      refreshJournal();
       toast({ title: "Journal entry updated" });
       setViewingEntry(null);
     },
@@ -191,8 +203,7 @@ export default function JournalEntries() {
       return await apiRequest("DELETE", `/api/journal-entries/${id}`);
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["/api/journal-entries"] });
-      queryClient.invalidateQueries({ queryKey: ["/api/journal-entries/next-number"] });
+      refreshJournal();
       toast({ title: "Journal entry deleted" });
       setDeletingEntry(null);
     },
@@ -354,7 +365,7 @@ export default function JournalEntries() {
                                 Post Entry
                               </DropdownMenuItem>
                             )}
-                            {entry.status === "posted" && (
+                            {entry.status === "posted" && !entry.reconciliationLocked && (
                               <DropdownMenuItem
                                 onSelect={() => updateMutation.mutate({ id: entry.id, data: { status: "void" } })}
                                 data-testid={`button-void-entry-${entry.id}`}
@@ -363,7 +374,7 @@ export default function JournalEntries() {
                                 Void Entry
                               </DropdownMenuItem>
                             )}
-                            {entry.status === "draft" && (
+                            {!entry.reconciliationLocked && (
                               <DropdownMenuItem
                                 onSelect={() => setDeletingEntry(entry)}
                                 className="text-destructive"
@@ -638,33 +649,34 @@ export default function JournalEntries() {
                 </table>
               </div>
 
+              {viewingEntry.reconciliationLocked && (
+                <p className="text-sm text-muted-foreground">Included in a completed bank reconciliation.</p>
+              )}
               <div className="flex justify-end gap-2">
                 {viewingEntry.status === "draft" && (
-                  <>
-                    <Button
-                      variant="outline"
-                      onClick={() => {
-                        updateMutation.mutate({ id: viewingEntry.id, data: { status: "posted" } });
-                      }}
-                      data-testid="button-view-post"
-                    >
-                      <CheckCircle2 className="h-4 w-4 mr-2" />
-                      Post Entry
-                    </Button>
-                    <Button
-                      variant="destructive"
-                      onClick={() => {
-                        setViewingEntry(null);
-                        setDeletingEntry(viewingEntry);
-                      }}
-                      data-testid="button-view-delete"
-                    >
-                      <Trash2 className="h-4 w-4 mr-2" />
-                      Delete
-                    </Button>
-                  </>
+                  <Button
+                    variant="outline"
+                    onClick={() => updateMutation.mutate({ id: viewingEntry.id, data: { status: "posted" } })}
+                    data-testid="button-view-post"
+                  >
+                    <CheckCircle2 className="h-4 w-4 mr-2" />
+                    Post Entry
+                  </Button>
                 )}
-                {viewingEntry.status === "posted" && (
+                {!viewingEntry.reconciliationLocked && (
+                  <Button
+                    variant="destructive"
+                    onClick={() => {
+                      setViewingEntry(null);
+                      setDeletingEntry(viewingEntry);
+                    }}
+                    data-testid="button-view-delete"
+                  >
+                    <Trash2 className="h-4 w-4 mr-2" />
+                    Delete
+                  </Button>
+                )}
+                {viewingEntry.status === "posted" && !viewingEntry.reconciliationLocked && (
                   <Button
                     variant="outline"
                     onClick={() => {
@@ -690,7 +702,7 @@ export default function JournalEntries() {
           <AlertDialogHeader>
             <AlertDialogTitle>Delete Journal Entry</AlertDialogTitle>
             <AlertDialogDescription>
-              Are you sure you want to delete journal entry {deletingEntry?.entryNumber}? This action cannot be undone.
+              Delete journal entry {deletingEntry?.entryNumber} and its linked bank transactions? This action cannot be undone.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
