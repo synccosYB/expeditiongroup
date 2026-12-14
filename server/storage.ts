@@ -3429,15 +3429,24 @@ export class DatabaseStorage implements IStorage {
         .where(eq(bankTransactions.reconciliationId, id));
       await tx.update(bankAccounts).set({ openingBalance: restoredOpeningBalance, updatedAt: new Date() })
         .where(eq(bankAccounts.id, current.bankAccountId));
+      // Keep the reconciliation record as an in-progress draft so it can be resumed.
+      // Only the completion state and transaction reconciliation links are reversed.
+      await tx.update(bankReconciliations).set({
+        status: "in_progress",
+        completedAt: null,
+        completedByUserId: null,
+        clearedBalance: null,
+        difference: null,
+        updatedAt: new Date(),
+      }).where(eq(bankReconciliations.id, id));
       await tx.insert(auditLogs).values({
         userId,
         action: "update",
         entityType: "bank_reconciliation",
         entityId: String(id),
-        description: "Undid the latest completed bank reconciliation; underlying transactions were retained and made available to reconcile again.",
+        description: "Undid the latest completed bank reconciliation; the reconciliation was reopened, underlying transactions were retained and made available to reconcile again.",
         metadata: { bankAccountId: current.bankAccountId, statementDate: current.statementDate, statementEndingBalance: current.statementEndingBalance, restoredOpeningBalance },
       });
-      await tx.delete(bankReconciliations).where(eq(bankReconciliations.id, id));
       return true;
     });
   }
