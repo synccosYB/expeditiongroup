@@ -3401,7 +3401,7 @@ export class DatabaseStorage implements IStorage {
     });
   }
 
-  async deleteLatestCompletedBankReconciliation(id: number, userId: string): Promise<boolean> {
+  async undoLatestCompletedBankReconciliation(id: number, userId: string): Promise<boolean> {
     return await db.transaction(async (tx) => {
       const [current] = await tx.select().from(bankReconciliations).where(eq(bankReconciliations.id, id)).for("update");
       if (!current || current.status !== "completed") return false;
