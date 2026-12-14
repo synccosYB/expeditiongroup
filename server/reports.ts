@@ -359,8 +359,7 @@ async function buildLedger(opts: {
     }
   }
 
-  // Credit recognition reduces both AP and the original expense. Applications only
-  // allocate that existing credit to a bill and must not post it a second time.
+  // Vendor adjustments reduce AP and expense. Overpayments are already posted in AP.
   const vendorCreditRows = await db.select().from(vendorCredits);
   const vendorRefundRows = await db.select().from(vendorRefunds);
   if (sys.ap) for (const line of vendorCreditLedger(vendorCreditRows, vendorRefundRows, sys.ap.id)) push(line);
@@ -1105,9 +1104,13 @@ export function registerReportRoutes(app: Express) {
       const refunds = await db.select().from(vendorRefunds);
 
       const paidByBill = new Map<number, number>();
+      const overpaymentByPaymentId = new Map(creditRows.flatMap(credit =>
+        credit.sourceBillPaymentId === null ? [] : [[credit.sourceBillPaymentId, num(credit.amount)] as const]
+      ));
       for (const bp of allBillPayments) {
         if (bp.paymentDate > asOfEnd) continue;
-        paidByBill.set(bp.billId, (paidByBill.get(bp.billId) || 0) + num(bp.amount));
+        const applied = num(bp.amount) - (overpaymentByPaymentId.get(bp.id) || 0);
+        paidByBill.set(bp.billId, (paidByBill.get(bp.billId) || 0) + applied);
       }
 
       const billExpensePayments = await db.select().from(expenses);

@@ -15,6 +15,8 @@ export function vendorCreditLedger(
 ): LedgerLine[] {
   const lines: LedgerLine[] = [];
   for (const credit of credits) {
+    // The original payment already debited AP for the entire cash outflow.
+    if (credit.accountId === null) continue;
     const common = {
       date: credit.creditDate,
       source: "vendor_credit",

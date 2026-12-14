@@ -27,12 +27,30 @@ import {
   removeVendorCreditEntry,
 } from "../vendor-credit-service";
 import { mutateBillPayment } from "../vendor-bill-payment-service";
+import { migrateVendorOverpaymentSchema } from "../vendor-overpayment-schema";
 import { issueCheck, voidCheck } from "../checkwriter-service";
 import { checkRequestSchema } from "../../shared/checkwriter";
 import {
+  billBalanceCents,
   vendorCreditSchema,
   creditApplicationSchema,
+  splitBillPayment,
 } from "../../shared/vendor-credits";
+
+test("bill payment splits an exact payment, partial payment, and overpayment in cents", () => {
+  const bill = { total: "150.01", amountPaid: "100.02" };
+  const balance = billBalanceCents(bill);
+  assert.equal(balance, 4999);
+  assert.deepEqual(splitBillPayment("49.99", balance), { appliedCents: 4999, creditCents: 0 });
+  assert.deepEqual(splitBillPayment("49.98", balance), { appliedCents: 4998, creditCents: 0 });
+  assert.deepEqual(splitBillPayment("50.00", balance), { appliedCents: 4999, creditCents: 1 });
+  assert.equal(splitBillPayment("49.991", balance), null);
+  assert.equal(splitBillPayment("0", balance), null);
+
+  const balanceAfterCredit = billBalanceCents({ ...bill, amountCredited: "0.01" });
+  assert.equal(balanceAfterCredit, 4998);
+  assert.deepEqual(splitBillPayment("49.99", balanceAfterCredit), { appliedCents: 4998, creditCents: 1 });
+});
 
 test("vendor credit inputs reject invalid amounts and dates", () => {
   const input = {
@@ -74,7 +92,7 @@ test("vendor credit PostgreSQL lifecycle and integration", async (t) => {
     const config = getTableConfig(table);
     await pg.exec(
       `CREATE TABLE "${config.name}" (${config.columns
-        .filter((c) => c.name !== "amount_credited")
+        .filter((c) => c.name !== "amount_credited" && c.name !== "request_id")
         .map(
           (c) =>
             `"${c.name}" ${c.primary ? "serial primary key" : (c.enumValues ? "text" : c.getSQLType()) + (c.notNull ? " not null" : "")} ${c.primary ? "" : typeof c.default === "boolean" ? "default " + c.default : typeof c.default === "string" ? "default '" + c.default + "'" : ""}`,
@@ -91,6 +109,8 @@ test("vendor credit PostgreSQL lifecycle and integration", async (t) => {
   const serviceDb = database as unknown as Parameters<
     typeof createVendorCredit
   >[0];
+  await migrateVendorOverpaymentSchema(serviceDb);
+  await migrateVendorOverpaymentSchema(serviceDb);
   const [category] = await database
     .insert(accounts)
     .values({
@@ -257,8 +277,8 @@ test("vendor credit PostgreSQL lifecycle and integration", async (t) => {
         .where(eq(bills.id, bill.id));
       assert.equal(Number(saved.amountDue), 10);
       await assert.rejects(
-        mutateBillPayment(serviceDb, "update", payment.id, { amount: "71" }),
-        /unpaid bill balance/,
+        mutateBillPayment(serviceDb, "update", payment.id, { amount: "71", expectedCreditCents: 0 }),
+        /bill balance changed/,
       );
       await mutateBillPayment(serviceDb, "delete", payment.id);
       [saved] = await database
@@ -282,6 +302,54 @@ test("vendor credit PostgreSQL lifecycle and integration", async (t) => {
       assert.equal(saved.status, "pending");
     },
   );
+  await t.test("overpayment settles the bill, creates one credit and reverses atomically", async () => {
+    const bill = await newBill({ total: "150.01", subtotal: "150.01", amountPaid: "100.02", amountDue: "49.99", status: "partial" });
+    const prior = await newBill();
+    const [start] = await database.select().from(bankAccounts).where(eq(bankAccounts.id, bank.id));
+    const input = {
+      amount: "57.00",
+      bankAccountId: bank.id,
+      paymentDate: "2026-10-28",
+      paymentMethod: "check",
+      expectedCreditCents: 701,
+      requestId: randomUUID(),
+    };
+    const post = () => mutateBillPayment(serviceDb, "create", bill.id, input, "admin");
+    const [payment, retried] = await Promise.all([post(), post()]);
+    assert.ok("id" in payment && "id" in retried);
+    assert.equal(payment.id, retried.id);
+    const [source] = await database.select().from(bills).where(eq(bills.id, bill.id));
+    assert.equal(source.status, "paid");
+    assert.equal(Number(source.amountDue), 0);
+    assert.equal(Number(source.amountPaid), 150.01);
+    assert.equal(payment.amount, "57.00");
+    const [entry] = await database.select().from(bankTransactions).where(eq(bankTransactions.id, payment.bankTransactionId!));
+    assert.equal(entry.amount, "57.00");
+    const [credit] = await database.select().from(vendorCredits).where(eq(vendorCredits.sourceBillPaymentId, payment.id));
+    assert.ok(credit);
+    assert.equal(credit.amount, "7.01");
+    assert.equal(credit.accountId, null);
+    assert.equal(credit.vendorId, vendor.id);
+    await assert.rejects(removeVendorCreditEntry(serviceDb, credit.id, "credit", credit.id, "admin"), /source payment/);
+
+    const application = await apply(credit.id, prior.id, "2.00");
+    const refundEntry = await refund(credit.id, bank.id, "1.00");
+    await assert.rejects(mutateBillPayment(serviceDb, "delete", payment.id), /applications and refunds/);
+    await removeVendorCreditEntry(serviceDb, credit.id, "application", application.id, "admin");
+    await assert.rejects(mutateBillPayment(serviceDb, "update", payment.id, { amount: "49.99" }), /applications and refunds/);
+    await removeVendorCreditEntry(serviceDb, credit.id, "refund", refundEntry.id, "admin");
+
+    await mutateBillPayment(serviceDb, "update", payment.id, { amount: "50.99", expectedCreditCents: 100 }, "admin");
+    const [updatedCredit] = await database.select().from(vendorCredits).where(eq(vendorCredits.id, credit.id));
+    assert.equal(updatedCredit.amount, "1.00");
+    await mutateBillPayment(serviceDb, "update", payment.id, { amount: "49.99", expectedCreditCents: 0 }, "admin");
+    assert.deepEqual(await database.select().from(vendorCredits).where(eq(vendorCredits.id, credit.id)), []);
+    await mutateBillPayment(serviceDb, "delete", payment.id, {}, "admin");
+    const [reopened] = await database.select().from(bills).where(eq(bills.id, bill.id));
+    assert.equal(Number(reopened.amountDue), 49.99);
+    const [end] = await database.select().from(bankAccounts).where(eq(bankAccounts.id, bank.id));
+    assert.equal(Number(end.currentBalance), Number(start.currentBalance));
+  });
   await t.test(
     "wrong vendors, excessive amounts, draft bills and backdating leave no partial records",
     async () => {
@@ -621,6 +689,7 @@ test("credit reporting balances the ledger and honors historical application/ref
     id: 1,
     vendorId: 1,
     accountId: 5,
+    sourceBillPaymentId: null,
     creditDate: new Date("2026-10-20"),
     amount: "100.10",
     reference: "VC-1",
@@ -687,6 +756,7 @@ test("credit reporting balances the ledger and honors historical application/ref
     50.04,
   );
   const lines = vendorCreditLedger([credit], [refund], 2);
+  assert.deepEqual(vendorCreditLedger([{ ...credit, accountId: null, sourceBillPaymentId: 7 }], [], 2), []);
   assert.equal(lines.length, 3);
   const balance = lines.reduce((sum, l) => sum + l.debit - l.credit, 0) + 20.01; // matching bank inflow
   assert.ok(Math.abs(balance) < 0.00001);

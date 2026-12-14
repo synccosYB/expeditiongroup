@@ -12,12 +12,12 @@ import { format } from "date-fns";
 import { parseLocalDateFromISO } from "@/lib/dateUtils";
 import { handlePrintWithWidgetRemoval, installPrintListeners } from "@/lib/printUtils";
 import { PrintCompanyHeader, PrintStyles } from "@/components/printable-document";
-import type { Bill, BillItem, Vendor, BillPayment, BankAccount } from "@shared/schema";
+import type { Bill, BillItem, Vendor, BillPaymentWithCredit, BankAccount } from "@shared/schema";
 
 type BillWithRelations = Bill & {
   vendor: Vendor;
   items: BillItem[];
-  payments?: BillPayment[];
+  payments?: BillPaymentWithCredit[];
 };
 
 const billStatusConfig: Record<string, { label: string; variant: "default" | "secondary" | "outline" | "destructive" }> = {
@@ -222,6 +222,11 @@ export default function BillDetail() {
                           {payment.reference && <span> — Ref: {payment.reference}</span>}
                           {bankAccount?.name && <span> — {bankAccount.name}</span>}
                         </p>
+                        {payment.vendorCreditAmount && (
+                          <p className="text-muted-foreground">
+                            Includes {formatCurrency.format(Number(payment.vendorCreditAmount))} in vendor credit
+                          </p>
+                        )}
                       </div>
                       <CheckPaymentActions payment={payment} />
                       {payment.bankAccountId && payment.bankTransactionId && (

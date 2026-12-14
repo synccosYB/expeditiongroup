@@ -32,7 +32,7 @@ import {
 import { ObjectPermission, setObjectAclPolicy } from "./objectAcl";
 import { eq, sql, isNotNull, gte, lte, and } from "drizzle-orm";
 import { permitChecklistItemsSchema } from "@shared/municipal-permits";
-import { checklistInstances, vendorRefunds, vendorCreditApplications, accounts, clients, projects, payments, intakeApplications, billPayments, bills, expenses, deposits, bankTransactions, bankAccounts, documents, tasks, notes, invoices, auditLogs, dailyActivityLogs, timeLogs, timeEntries, users, billingCatalogItems } from "@shared/schema";
+import { checklistInstances, vendorCredits, vendorRefunds, vendorCreditApplications, accounts, clients, projects, payments, intakeApplications, billPayments, bills, expenses, deposits, bankTransactions, bankAccounts, documents, tasks, notes, invoices, auditLogs, dailyActivityLogs, timeLogs, timeEntries, users, billingCatalogItems } from "@shared/schema";
 import {
   insertClientSchema,
   insertProjectSchema,
@@ -6498,6 +6498,7 @@ export async function registerRoutes(
         return res.status(400).json({ message: "Invalid input", errors: error.errors });
       }
       console.error("Error updating bill:", error);
+      if (error instanceof VendorCreditError) return res.status(409).json({ message: error.message });
       res.status(500).json({ message: "Failed to update bill" });
     }
   });
@@ -6510,26 +6511,29 @@ export async function registerRoutes(
       }
       const billId = parseInt(req.params.id);
 
-      const [application] = await db.select().from(vendorCreditApplications).where(eq(vendorCreditApplications.billId, billId)).limit(1);
-      if (application) return res.status(409).json({ message: "Reverse applied vendor credits before deleting this bill" });
-      const associatedPayments = await db
-        .select()
-        .from(billPayments)
-        .where(eq(billPayments.billId, billId));
-      
-      if (associatedPayments.some(payment => payment.checkDetails)) return res.status(409).json({ message: "Bills with printed check history cannot be deleted" });
+      const accountsToRecalc = await db.transaction(async tx => {
+        const [bill] = await tx.select({ id: bills.id }).from(bills).where(eq(bills.id, billId)).for("update");
+        if (!bill) return null;
+        const [application] = await tx.select({ id: vendorCreditApplications.id }).from(vendorCreditApplications)
+          .where(eq(vendorCreditApplications.billId, billId)).limit(1);
+        if (application) throw new VendorCreditError("Reverse applied vendor credits before deleting this bill");
+        const associatedPayments = await tx.select({ payment: billPayments, creditId: vendorCredits.id })
+          .from(billPayments).leftJoin(vendorCredits, eq(vendorCredits.sourceBillPaymentId, billPayments.id))
+          .where(eq(billPayments.billId, billId));
+        if (associatedPayments.some(entry => entry.creditId))
+          throw new VendorCreditError("Reverse the overpayment from View Payments before deleting this bill");
+        if (associatedPayments.some(entry => entry.payment.checkDetails))
+          throw new VendorCreditError("Bills with printed check history cannot be deleted");
 
-      const accountsToRecalc = new Set<number>();
-      for (const payment of associatedPayments) {
-        if (payment.bankTransactionId) {
-          await storage.deleteBankTransaction(payment.bankTransactionId);
+        await tx.delete(billPayments).where(eq(billPayments.billId, billId));
+        for (const { payment } of associatedPayments) {
+          if (payment.bankTransactionId)
+            await tx.delete(bankTransactions).where(eq(bankTransactions.id, payment.bankTransactionId));
         }
-        accountsToRecalc.add(payment.bankAccountId);
-        await storage.deleteBillPayment(payment.id);
-      }
-
-      const success = await storage.deleteBill(billId);
-      if (!success) {
+        await tx.delete(bills).where(eq(bills.id, billId));
+        return new Set(associatedPayments.map(({ payment }) => payment.bankAccountId));
+      });
+      if (!accountsToRecalc) {
         return res.status(404).json({ message: "Bill not found" });
       }
 
@@ -6539,6 +6543,7 @@ export async function registerRoutes(
 
       res.json({ message: "Bill deleted successfully" });
     } catch (error) {
+      if (error instanceof VendorCreditError) return res.status(409).json({ message: error.message });
       console.error("Error deleting bill:", error);
       res.status(500).json({ message: "Failed to delete bill" });
     }
@@ -6550,7 +6555,7 @@ export async function registerRoutes(
       const user = await storage.getUser(req.session.userId!);
       if (user?.role !== "admin" && user?.role !== "super_admin") return res.status(403).json({ message: "Forbidden" });
       const id = z.coerce.number().int().positive().parse(req.params.id);
-      res.status(201).json(await mutateBillPayment(db, "create", id, req.body));
+      res.status(201).json(await mutateBillPayment(db, "create", id, req.body, req.session.userId));
     } catch (error) {
       if (error instanceof ZodError || error instanceof VendorCreditError) return res.status(400).json({ message: error.message });
       console.error("Bill payment operation failed", error);
@@ -6563,7 +6568,7 @@ export async function registerRoutes(
       const user = await storage.getUser(req.session.userId!);
       if (user?.role !== "admin" && user?.role !== "super_admin") return res.status(403).json({ message: "Forbidden" });
       const id = z.coerce.number().int().positive().parse(req.params.id);
-      res.status(200).json(await mutateBillPayment(db, "update", id, req.body));
+      res.status(200).json(await mutateBillPayment(db, "update", id, req.body, req.session.userId));
     } catch (error) {
       if (error instanceof ZodError || error instanceof VendorCreditError) return res.status(400).json({ message: error.message });
       console.error("Bill payment operation failed", error);
@@ -6576,7 +6581,7 @@ export async function registerRoutes(
       const user = await storage.getUser(req.session.userId!);
       if (user?.role !== "admin" && user?.role !== "super_admin") return res.status(403).json({ message: "Forbidden" });
       const id = z.coerce.number().int().positive().parse(req.params.id);
-      res.status(200).json(await mutateBillPayment(db, "delete", id, req.body));
+      res.status(200).json(await mutateBillPayment(db, "delete", id, req.body, req.session.userId));
     } catch (error) {
       if (error instanceof ZodError || error instanceof VendorCreditError) return res.status(400).json({ message: error.message });
       console.error("Bill payment operation failed", error);
