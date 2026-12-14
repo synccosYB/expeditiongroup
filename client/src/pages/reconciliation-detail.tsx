@@ -1,4 +1,10 @@
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useMutation } from "@tanstack/react-query";
+import { useState } from "react";
+import { queryClient, apiRequest } from "@/lib/queryClient";
+import { useToast } from "@/hooks/use-toast";
+import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
+import { Label } from "@/components/ui/label";
 import { useParams, useLocation } from "wouter";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
@@ -11,9 +17,9 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { ArrowLeft, CheckCircle, Loader2 } from "lucide-react";
+import { ArrowLeft, CheckCircle, Loader2, Pencil, Trash2, Save, X } from "lucide-react";
 import { format } from "date-fns";
-import { parseLocalDateFromISO } from "@/lib/dateUtils";
+import { parseLocalDateFromISO, formatDateForInput } from "@/lib/dateUtils";
 import type { BankReconciliation, BankTransaction } from "@shared/schema";
 
 function safeFormatDate(dateValue: string | Date | null | undefined, formatStr: string): string {
@@ -32,6 +38,11 @@ const OUTGOING_TYPES = ["check", "payment", "expense", "bill_payment", "transfer
 export default function ReconciliationDetail() {
   const { id } = useParams<{ id: string }>();
   const [, navigate] = useLocation();
+  const { toast } = useToast();
+  const [editing, setEditing] = useState(false);
+  const [statementDate, setStatementDate] = useState("");
+  const [statementEndingBalance, setStatementEndingBalance] = useState("");
+  const [notes, setNotes] = useState("");
 
   const { data: reconciliation, isLoading: isLoadingRec } = useQuery<BankReconciliation>({
     queryKey: ["/api/reconciliations", parseInt(id!)],
@@ -46,6 +57,43 @@ export default function ReconciliationDetail() {
   const { data: allReconciliations } = useQuery<BankReconciliation[]>({
     queryKey: ["/api/bank-accounts", reconciliation?.bankAccountId, "reconciliations"],
     enabled: !!reconciliation?.bankAccountId,
+  });
+
+  const isLatestCompleted = !!reconciliation && !!allReconciliations &&
+    allReconciliations.filter((item) => item.status === "completed")
+      .sort((a, b) => new Date(b.statementDate).getTime() - new Date(a.statementDate).getTime() || b.id - a.id)[0]?.id === reconciliation.id;
+
+  const editMutation = useMutation({
+    mutationFn: async () => {
+      const response = await apiRequest("PATCH", `/api/reconciliations/${id}/completed`, {
+        statementDate: new Date(statementDate + "T12:00:00"),
+        statementEndingBalance,
+        notes: notes || null,
+      });
+      return response.json();
+    },
+    onSuccess: async () => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["/api/reconciliations", parseInt(id!)] }),
+        queryClient.invalidateQueries({ queryKey: ["/api/bank-accounts"] }),
+      ]);
+      setEditing(false);
+      toast({ title: "Reconciliation updated" });
+    },
+    onError: (error) => toast({ title: "Unable to edit reconciliation", description: error instanceof Error ? error.message : "The latest reconciliation could not be updated.", variant: "destructive" }),
+  });
+
+  const deleteMutation = useMutation({
+    mutationFn: async () => apiRequest("DELETE", `/api/reconciliations/${id}/completed`),
+    onSuccess: async () => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["/api/bank-accounts"] }),
+        queryClient.invalidateQueries({ queryKey: ["/api/reconciliations"] }),
+      ]);
+      toast({ title: "Reconciliation deleted", description: "Its transactions are available to reconcile again and the prior opening balance was restored." });
+      navigate(`/bank-reconciliation/${reconciliation!.bankAccountId}`);
+    },
+    onError: (error) => toast({ title: "Unable to delete reconciliation", description: error instanceof Error ? error.message : "The latest reconciliation could not be deleted.", variant: "destructive" }),
   });
 
   const openingBalance = (() => {
@@ -101,7 +149,7 @@ export default function ReconciliationDetail() {
         </Button>
       </div>
 
-      <div className="flex items-center justify-between">
+      <div className="flex items-center justify-between gap-3 flex-wrap">
         <div>
           <h1 className="text-2xl font-bold" data-testid="text-reconciliation-title">
             Reconciliation Detail
@@ -110,6 +158,21 @@ export default function ReconciliationDetail() {
             Statement Date: {safeFormatDate(reconciliation.statementDate, "MMMM d, yyyy")}
           </p>
         </div>
+        {reconciliation.status === "completed" && isLatestCompleted && !editing && (
+          <div className="flex gap-2">
+            <Button variant="outline" onClick={() => {
+              setStatementDate(formatDateForInput(new Date(reconciliation.statementDate)));
+              setStatementEndingBalance(reconciliation.statementEndingBalance);
+              setNotes(reconciliation.notes || "");
+              setEditing(true);
+            }} data-testid="button-edit-reconciliation"><Pencil className="mr-2 h-4 w-4" />Edit</Button>
+            <Button variant="destructive" onClick={() => {
+              if (window.confirm("Delete this latest reconciliation? Its transactions will become unreconciled and the prior opening balance will be restored.")) deleteMutation.mutate();
+            }} disabled={deleteMutation.isPending} data-testid="button-delete-reconciliation">
+              {deleteMutation.isPending ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Trash2 className="mr-2 h-4 w-4" />}Delete
+            </Button>
+          </div>
+        )}
         <Badge variant={reconciliation.status === "completed" ? "default" : "secondary"} data-testid="badge-reconciliation-status">
           {reconciliation.status === "completed" ? (
             <>
@@ -121,6 +184,26 @@ export default function ReconciliationDetail() {
           )}
         </Badge>
       </div>
+
+      {editing && (
+        <Card data-testid="form-edit-reconciliation">
+          <CardHeader><CardTitle className="text-base">Edit Reconciliation</CardTitle><CardDescription>Only the latest completed reconciliation can be changed.</CardDescription></CardHeader>
+          <CardContent className="grid gap-4 sm:grid-cols-2">
+            <div className="space-y-2"><Label htmlFor="edit-statement-date">Statement Date</Label><Input id="edit-statement-date" type="date" value={statementDate} onChange={(event) => setStatementDate(event.target.value)} /></div>
+            <div className="space-y-2"><Label htmlFor="edit-ending-balance">Statement Ending Balance</Label><Input id="edit-ending-balance" type="number" step="0.01" value={statementEndingBalance} onChange={(event) => setStatementEndingBalance(event.target.value)} /></div>
+            <div className="space-y-2 sm:col-span-2"><Label htmlFor="edit-reconciliation-notes">Notes</Label><Textarea id="edit-reconciliation-notes" value={notes} onChange={(event) => setNotes(event.target.value)} /></div>
+          </CardContent>
+          <CardFooter className="justify-end gap-2">
+            <Button variant="outline" onClick={() => setEditing(false)} disabled={editMutation.isPending}><X className="mr-2 h-4 w-4" />Cancel</Button>
+            <Button onClick={() => editMutation.mutate()} disabled={editMutation.isPending || !statementDate || !statementEndingBalance || !Number.isFinite(Number(statementEndingBalance))}>
+              {editMutation.isPending ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Save className="mr-2 h-4 w-4" />}Save Changes
+            </Button>
+          </CardFooter>
+        </Card>
+      )}
+      {reconciliation.status === "completed" && !isLatestCompleted && (
+        <p className="text-sm text-muted-foreground">Only the latest completed reconciliation can be edited or deleted. Later reconciliations depend on this balance.</p>
+      )}
 
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-4">
         <Card data-testid="card-opening-balance">
