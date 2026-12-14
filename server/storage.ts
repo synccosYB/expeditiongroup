@@ -471,8 +471,8 @@ export interface IStorage {
   getBankReconciliation(id: number): Promise<BankReconciliation | undefined>;
   createBankReconciliation(reconciliation: InsertBankReconciliation): Promise<BankReconciliation>;
   updateBankReconciliation(id: number, reconciliation: Partial<InsertBankReconciliation>): Promise<BankReconciliation | undefined>;
-  updateLatestCompletedBankReconciliation(id: number, changes: { statementDate: Date; statementEndingBalance: string; notes?: string | null }): Promise<BankReconciliation | undefined>;
-  deleteLatestCompletedBankReconciliation(id: number): Promise<boolean>;
+  updateLatestCompletedBankReconciliation(id: number, changes: { statementDate: Date; statementEndingBalance: string; notes?: string | null }, userId: string): Promise<BankReconciliation | undefined>;
+  deleteLatestCompletedBankReconciliation(id: number, userId: string): Promise<boolean>;
   updateBankReconciliationActivityDate(id: number): Promise<BankReconciliation | undefined>;
   completeBankReconciliation(id: number, userId: string): Promise<BankReconciliation | undefined>;
   getTransactionsByReconciliationId(reconciliationId: number): Promise<BankTransaction[]>;
@@ -3327,7 +3327,8 @@ export class DatabaseStorage implements IStorage {
 
   async updateLatestCompletedBankReconciliation(
     id: number,
-    changes: { statementDate: Date; statementEndingBalance: string; notes?: string | null }
+    changes: { statementDate: Date; statementEndingBalance: string; notes?: string | null },
+    userId: string
   ): Promise<BankReconciliation | undefined> {
     return await db.transaction(async (tx) => {
       const [current] = await tx.select().from(bankReconciliations).where(eq(bankReconciliations.id, id)).for("update");
@@ -3345,6 +3346,18 @@ export class DatabaseStorage implements IStorage {
 
       const [account] = await tx.select().from(bankAccounts).where(eq(bankAccounts.id, current.bankAccountId)).for("update");
       if (!account) throw new Error("Bank account not found.");
+
+      // Rebuild this reconciliation's membership for the edited statement date.
+      await tx.update(bankTransactions).set({ isReconciled: false, reconciliationId: null, updatedAt: new Date() })
+        .where(and(eq(bankTransactions.reconciliationId, id), sql`${bankTransactions.transactionDate} > ${changes.statementDate}`));
+      await tx.update(bankTransactions).set({ isReconciled: true, reconciliationId: id, updatedAt: new Date() })
+        .where(and(
+          eq(bankTransactions.bankAccountId, current.bankAccountId),
+          eq(bankTransactions.isCleared, true),
+          eq(bankTransactions.isReconciled, false),
+          lte(bankTransactions.transactionDate, changes.statementDate)
+        ));
+
       const linkedTransactions = await tx.select().from(bankTransactions).where(eq(bankTransactions.reconciliationId, id));
       const creditCard = account.accountType === "credit_card";
       const movement = linkedTransactions.reduce((sum, transaction) => {
@@ -3368,16 +3381,21 @@ export class DatabaseStorage implements IStorage {
         updatedAt: new Date(),
       }).where(eq(bankReconciliations.id, id)).returning();
 
-      await tx.update(bankAccounts).set({
-        openingBalance: changes.statementEndingBalance,
-        updatedAt: new Date(),
-      }).where(eq(bankAccounts.id, current.bankAccountId));
-
+      await tx.update(bankAccounts).set({ openingBalance: changes.statementEndingBalance, updatedAt: new Date() })
+        .where(eq(bankAccounts.id, current.bankAccountId));
+      await tx.insert(auditLogs).values({
+        userId,
+        action: "update",
+        entityType: "bank_reconciliation",
+        entityId: String(id),
+        description: "Edited the latest completed bank reconciliation.",
+        metadata: { before: { statementDate: current.statementDate, statementEndingBalance: current.statementEndingBalance, notes: current.notes }, after: changes },
+      });
       return updated;
     });
   }
 
-  async deleteLatestCompletedBankReconciliation(id: number): Promise<boolean> {
+  async deleteLatestCompletedBankReconciliation(id: number, userId: string): Promise<boolean> {
     return await db.transaction(async (tx) => {
       const [current] = await tx.select().from(bankReconciliations).where(eq(bankReconciliations.id, id)).for("update");
       if (!current || current.status !== "completed") return false;
@@ -3401,17 +3419,18 @@ export class DatabaseStorage implements IStorage {
         ? previous.statementEndingBalance
         : (Number(account.openingBalance || 0) - movement).toFixed(2);
 
-      await tx.update(bankTransactions).set({
-        isReconciled: false,
-        reconciliationId: null,
-        updatedAt: new Date(),
-      }).where(eq(bankTransactions.reconciliationId, id));
-
-      await tx.update(bankAccounts).set({
-        openingBalance: restoredOpeningBalance,
-        updatedAt: new Date(),
-      }).where(eq(bankAccounts.id, current.bankAccountId));
-
+      await tx.update(bankTransactions).set({ isReconciled: false, reconciliationId: null, updatedAt: new Date() })
+        .where(eq(bankTransactions.reconciliationId, id));
+      await tx.update(bankAccounts).set({ openingBalance: restoredOpeningBalance, updatedAt: new Date() })
+        .where(eq(bankAccounts.id, current.bankAccountId));
+      await tx.insert(auditLogs).values({
+        userId,
+        action: "delete",
+        entityType: "bank_reconciliation",
+        entityId: String(id),
+        description: "Deleted the latest completed bank reconciliation; transaction links and opening balance were restored.",
+        metadata: { bankAccountId: current.bankAccountId, statementDate: current.statementDate, statementEndingBalance: current.statementEndingBalance, restoredOpeningBalance },
+      });
       await tx.delete(bankReconciliations).where(eq(bankReconciliations.id, id));
       return true;
     });
