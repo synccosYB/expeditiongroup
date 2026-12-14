@@ -867,15 +867,17 @@ export const billPayments = pgTable("bill_payments", {
   amount: varchar("amount", { length: 20 }).notNull(),
   paymentMethod: varchar("payment_method", { length: 50 }),
   reference: varchar("reference", { length: 100 }),
+  requestId: uuid("request_id").unique(),
   notes: text("notes"),
   createdAt: timestamp("created_at").defaultNow(),
 });
 
-// Vendor credits are non-cash adjustments. Applications and refunds consume the balance.
+// Applications and refunds consume credits from vendor adjustments or bill overpayments.
 export const vendorCredits = pgTable("vendor_credits", {
   id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
   vendorId: integer("vendor_id").notNull().references(() => vendors.id),
-  accountId: integer("account_id").notNull().references(() => accounts.id),
+  accountId: integer("account_id").references(() => accounts.id),
+  sourceBillPaymentId: integer("source_bill_payment_id").unique().references(() => billPayments.id),
   creditDate: timestamp("credit_date").notNull(),
   amount: varchar("amount", { length: 20 }).notNull(),
   reference: varchar("reference", { length: 100 }),
@@ -883,7 +885,9 @@ export const vendorCredits = pgTable("vendor_credits", {
   requestId: varchar("request_id", { length: 36 }).notNull().unique(),
   createdByUserId: varchar("created_by_user_id").references(() => users.id),
   createdAt: timestamp("created_at").defaultNow(),
-});
+}, (table) => [
+  check("vendor_credits_source_check", sql`(${table.accountId} IS NULL) <> (${table.sourceBillPaymentId} IS NULL)`),
+]);
 export const vendorCreditApplications = pgTable("vendor_credit_applications", {
   id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
   creditId: integer("credit_id").notNull().references(() => vendorCredits.id),
@@ -1782,6 +1786,7 @@ export type InsertBillItem = z.infer<typeof insertBillItemSchema>;
 export type BillItem = typeof billItems.$inferSelect;
 export type InsertBillPayment = z.infer<typeof insertBillPaymentSchema>;
 export type BillPayment = typeof billPayments.$inferSelect;
+export type BillPaymentWithCredit = BillPayment & { vendorCreditAmount: string | null };
 export type InsertBankReconciliation = z.infer<typeof insertBankReconciliationSchema>;
 export type BankReconciliation = typeof bankReconciliations.$inferSelect;
 export type InsertDeposit = Omit<typeof deposits.$inferInsert, "id" | "createdAt">;

@@ -1,4 +1,15 @@
 import { z } from "zod";
+import { moneyToCents } from "./checkwriter";
+
+export function billBalanceCents(
+  bill: { total: string; amountPaid?: string | null; amountCredited?: string | null },
+): number {
+  const total = parseFloat(bill.total || "0");
+  const paid = parseFloat(bill.amountPaid || "0");
+  const credited = Number(bill.amountCredited || "0");
+  return Math.round((total - paid - credited) * 100);
+}
+
 export const creditMoney = z
   .string()
   .regex(
@@ -6,6 +17,16 @@ export const creditMoney = z
     "Enter a positive amount with at most two decimal places",
   )
   .refine((v) => Number(v) > 0, "Amount must be greater than zero");
+
+export function splitBillPayment(amount: string, balanceCents: number) {
+  const parsed = creditMoney.safeParse(amount);
+  if (!parsed.success || !Number.isSafeInteger(balanceCents) || balanceCents < 0) return null;
+
+  const paymentCents = moneyToCents(parsed.data);
+  const appliedCents = Math.min(paymentCents, balanceCents);
+  return { appliedCents, creditCents: paymentCents - appliedCents };
+}
+
 export const creditDate = z
   .string()
   .regex(/^\d{4}-\d{2}-\d{2}$/)
@@ -42,9 +63,10 @@ export type VendorRefundInput = z.infer<typeof vendorRefundSchema>;
 export interface VendorCreditView {
   id: number;
   vendorId: number;
-  accountId: number;
+  accountId: number | null;
   vendorName: string;
-  accountName: string;
+  accountName: string | null;
+  sourceBillPaymentId?: number | null;
   creditDate: string;
   amount: string;
   reference: string | null;

@@ -1,4 +1,5 @@
 import { associateLinks } from "./associate-links";
+import { VendorCreditError } from "./vendor-credit-service";
 
 import {
   MunicipalWorkflowError, createMunicipalAssociate, createPermitProject, createPermitTemplate,
@@ -40,6 +41,8 @@ import {
   bills,
   billItems,
   billPayments,
+  vendorCredits,
+  type BillPaymentWithCredit,
   bankReconciliations,
   payments,
   deposits,
@@ -449,8 +452,8 @@ export interface IStorage {
   removeExpenseRebillable(id: number): Promise<Expense | undefined>;
 
   // Bookkeeping - Bills
-  getBills(): Promise<(Bill & { vendor: Vendor; items: BillItem[] })[]>;
-  getBill(id: number): Promise<(Bill & { vendor: Vendor; items: BillItem[]; payments: BillPayment[] }) | undefined>;
+  getBills(): Promise<(Bill & { vendor: Vendor; items: BillItem[]; paymentCount: number })[]>;
+  getBill(id: number): Promise<(Bill & { vendor: Vendor; items: BillItem[]; payments: BillPaymentWithCredit[] }) | undefined>;
   createBill(bill: InsertBill, items: InsertBillItem[]): Promise<Bill & { items: BillItem[] }>;
   updateBill(id: number, bill: Partial<InsertBill>): Promise<Bill | undefined>;
   deleteBill(id: number): Promise<boolean>;
@@ -3113,12 +3116,21 @@ export class DatabaseStorage implements IStorage {
   }
 
   // Bookkeeping - Bills
-  async getBills(): Promise<(Bill & { vendor: Vendor; items: BillItem[] })[]> {
-    const billList = await db
-      .select()
-      .from(bills)
-      .leftJoin(vendors, eq(bills.vendorId, vendors.id))
-      .orderBy(desc(bills.createdAt));
+  private async getBillPaymentsWithCredit(billId: number): Promise<BillPaymentWithCredit[]> {
+    const payments = await db.select({ payment: billPayments, vendorCreditAmount: vendorCredits.amount })
+      .from(billPayments)
+      .leftJoin(vendorCredits, eq(vendorCredits.sourceBillPaymentId, billPayments.id))
+      .where(eq(billPayments.billId, billId))
+      .orderBy(desc(billPayments.paymentDate));
+    return payments.map(({ payment, vendorCreditAmount }) => ({ ...payment, vendorCreditAmount }));
+  }
+
+  async getBills() {
+    const [billList, paymentCounts] = await Promise.all([
+      db.select().from(bills).leftJoin(vendors, eq(bills.vendorId, vendors.id)).orderBy(desc(bills.createdAt)),
+      db.select({ billId: billPayments.billId, count: count() }).from(billPayments).groupBy(billPayments.billId),
+    ]);
+    const paymentsByBill = new Map(paymentCounts.map(row => [row.billId, row.count]));
     
     const result = await Promise.all(billList.map(async (r) => {
       const items = await db.select().from(billItems).where(eq(billItems.billId, r.bills.id));
@@ -3126,13 +3138,14 @@ export class DatabaseStorage implements IStorage {
         ...r.bills,
         vendor: r.vendors!,
         items,
+        paymentCount: paymentsByBill.get(r.bills.id) ?? 0,
       };
     }));
     
     return result;
   }
 
-  async getBill(id: number): Promise<(Bill & { vendor: Vendor; items: BillItem[]; payments: BillPayment[] }) | undefined> {
+  async getBill(id: number) {
     const [result] = await db
       .select()
       .from(bills)
@@ -3142,7 +3155,7 @@ export class DatabaseStorage implements IStorage {
     if (!result) return undefined;
     
     const items = await db.select().from(billItems).where(eq(billItems.billId, id));
-    const payments = await db.select().from(billPayments).where(eq(billPayments.billId, id)).orderBy(desc(billPayments.paymentDate));
+    const payments = await this.getBillPaymentsWithCredit(id);
     
     return {
       ...result.bills,
@@ -3169,6 +3182,18 @@ export class DatabaseStorage implements IStorage {
     return db.transaction(async tx => {
       const [existing] = await tx.select().from(bills).where(eq(bills.id, id)).for("update");
       if (!existing) return undefined;
+      if (
+        (bill.vendorId !== undefined && bill.vendorId !== existing.vendorId) ||
+        (bill.total !== undefined && Number(bill.total) !== Number(existing.total)) ||
+        (bill.amountPaid !== undefined && Number(bill.amountPaid) !== Number(existing.amountPaid)) ||
+        (bill.amountDue !== undefined && Number(bill.amountDue) !== Number(existing.amountDue)) ||
+        (bill.status !== undefined && bill.status !== existing.status)
+      ) {
+        const [overpayment] = await tx.select({ id: vendorCredits.id }).from(billPayments)
+          .innerJoin(vendorCredits, eq(vendorCredits.sourceBillPaymentId, billPayments.id))
+          .where(eq(billPayments.billId, id)).limit(1);
+        if (overpayment) throw new VendorCreditError("Reverse the overpayment before changing the bill vendor or balance");
+      }
       const credited = Number(existing.amountCredited || "0");
       const values: Partial<typeof bills.$inferInsert> = { ...bill, updatedAt: new Date() };
       if (credited > 0) {

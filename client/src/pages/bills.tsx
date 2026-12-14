@@ -36,9 +36,11 @@ import { Progress } from "@/components/ui/progress";
 import { EmptyState } from "@/components/empty-state";
 import { ListSkeleton } from "@/components/loading-skeleton";
 import { useToast } from "@/hooks/use-toast";
-import { apiRequest, queryClient, LIST_PAGE_REFETCH_INTERVAL_MS } from "@/lib/queryClient";
+import { apiErrorMessage, apiRequest, queryClient, LIST_PAGE_REFETCH_INTERVAL_MS } from "@/lib/queryClient";
 import { isUnauthorizedError } from "@/lib/authUtils";
-import type { Bill, BillItem, Vendor, Account, BillPayment, BankAccount, Client, Project } from "@shared/schema";
+import type { Bill, BillItem, Vendor, Account, BillPaymentWithCredit, BankAccount, Client, Project } from "@shared/schema";
+import { moneyToCents } from "@shared/checkwriter";
+import { billBalanceCents, splitBillPayment } from "@shared/vendor-credits";
 import { Switch } from "@/components/ui/switch";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -86,7 +88,8 @@ type BillFormData = z.infer<typeof billFormSchema>;
 type BillWithRelations = Bill & {
   vendor: Vendor;
   items: BillItem[];
-  payments?: BillPayment[];
+  paymentCount?: number;
+  payments?: BillPaymentWithCredit[];
 };
 
 function BillDocumentUploader({
@@ -280,25 +283,29 @@ export default function Bills() {
   const [paymentDate, setPaymentDate] = useState(formatDateForInput(new Date()));
   const [paymentMethod, setPaymentMethod] = useState("check");
   const [paymentReference, setPaymentReference] = useState("");
+  const paymentRequestId = useRef<string>();
 
-  useEffect(() => {
-    if (payingBill) {
-      const total = parseFloat(payingBill.total || "0");
-      const paid = parseFloat(payingBill.amountPaid || "0");
-      const balance = total - paid - Number(payingBill.amountCredited || "0");
-      setPaymentAmount(balance > 0 ? balance.toFixed(2) : "");
-    }
-  }, [payingBill, payingBill?.amountPaid, payingBill?.amountCredited, payingBill?.total]);
+  const paymentBalanceCents = payingBill ? billBalanceCents(payingBill) : 0;
+  const paymentBalance = (paymentBalanceCents / 100).toFixed(2);
+  const paymentSplit = splitBillPayment(paymentAmount, paymentBalanceCents);
 
-  const [viewingPaymentsBill, setViewingPaymentsBill] = useState<BillWithRelations | null>(null);
-  const [editingPayment, setEditingPayment] = useState<BillPayment | null>(null);
-  const [deletingPayment, setDeletingPayment] = useState<BillPayment | null>(null);
+  const [viewingPaymentsBillId, setViewingPaymentsBillId] = useState<number | null>(null);
+  const [editingPayment, setEditingPayment] = useState<BillPaymentWithCredit | null>(null);
+  const [deletingPayment, setDeletingPayment] = useState<BillPaymentWithCredit | null>(null);
 
   const { data: bills, isLoading } = useQuery<BillWithRelations[]>({
     queryKey: ["/api/bills"],
     refetchInterval: LIST_PAGE_REFETCH_INTERVAL_MS,
     refetchOnWindowFocus: "always",
   });
+  const { data: viewingPaymentsBill, isError: paymentHistoryFailed } = useQuery<BillWithRelations>({
+    queryKey: ["/api/bills", viewingPaymentsBillId],
+    enabled: viewingPaymentsBillId !== null,
+  });
+  const editSplit = editingPayment && viewingPaymentsBill ? splitBillPayment(
+    paymentAmount,
+    billBalanceCents(viewingPaymentsBill) + moneyToCents(editingPayment.amount) - moneyToCents(editingPayment.vendorCreditAmount || "0"),
+  ) : null;
 
   const { data: vendors } = useQuery<Vendor[]>({
     queryKey: ["/api/vendors"],
@@ -468,27 +475,36 @@ export default function Bills() {
   });
 
   const paymentMutation = useMutation({
-    mutationFn: async ({ billId, amount, bankAccountId, paymentDate, paymentMethod, reference }: { 
+    mutationFn: async ({ billId, amount, bankAccountId, paymentDate, paymentMethod, reference, expectedCreditCents }: {
       billId: number; 
       amount: string; 
       bankAccountId: number;
       paymentDate: string;
       paymentMethod: string;
       reference?: string;
+      expectedCreditCents: number;
     }) => {
       return await apiRequest("POST", `/api/bills/${billId}/payments`, {
         amount,
         bankAccountId,
-        paymentDate: new Date(paymentDate + 'T12:00:00'),
+        paymentDate,
         paymentMethod,
         reference,
+        requestId: paymentRequestId.current,
+        expectedCreditCents,
       });
     },
-    onSuccess: () => {
+    onSuccess: (_result, submitted) => {
       queryClient.invalidateQueries({ queryKey: ["/api/bills"] });
       queryClient.invalidateQueries({ queryKey: ["/api/bank-accounts"] });
       queryClient.invalidateQueries({ queryKey: ["/api/bank-transactions"] });
-      toast({ title: "Payment recorded successfully" });
+      queryClient.invalidateQueries({ queryKey: ["/api/vendor-credits"] });
+      toast({
+        title: "Payment recorded successfully",
+        description: submitted.expectedCreditCents > 0
+          ? `${formatCurrency((submitted.expectedCreditCents / 100).toFixed(2))} saved as vendor credit.`
+          : undefined,
+      });
       setPayingBill(null);
       setPaymentAmount("");
       setPaymentBankAccountId("");
@@ -510,33 +526,36 @@ export default function Bills() {
       }
       toast({
         title: "Error",
-        description: "Failed to record payment",
+        description: apiErrorMessage(error),
         variant: "destructive",
       });
     },
   });
 
   const updatePaymentMutation = useMutation({
-    mutationFn: async ({ paymentId, amount, bankAccountId, paymentDate, paymentMethod, reference }: { 
+    mutationFn: async ({ paymentId, amount, bankAccountId, paymentDate, paymentMethod, reference, expectedCreditCents }: {
       paymentId: number; 
       amount: string; 
       bankAccountId: number;
       paymentDate: string;
       paymentMethod: string;
       reference?: string;
+      expectedCreditCents: number;
     }) => {
       return await apiRequest("PATCH", `/api/bill-payments/${paymentId}`, {
         amount,
         bankAccountId,
-        paymentDate: new Date(paymentDate + 'T12:00:00'),
+        paymentDate,
         paymentMethod,
-        reference,
+        reference: reference || null,
+        expectedCreditCents,
       });
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/bills"] });
       queryClient.invalidateQueries({ queryKey: ["/api/bank-accounts"] });
       queryClient.invalidateQueries({ queryKey: ["/api/bank-transactions"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/vendor-credits"] });
       toast({ title: "Payment updated successfully" });
       setEditingPayment(null);
       setPaymentAmount("");
@@ -559,7 +578,7 @@ export default function Bills() {
       }
       toast({
         title: "Error",
-        description: "Failed to update payment",
+        description: apiErrorMessage(error),
         variant: "destructive",
       });
     },
@@ -573,6 +592,7 @@ export default function Bills() {
       queryClient.invalidateQueries({ queryKey: ["/api/bills"] });
       queryClient.invalidateQueries({ queryKey: ["/api/bank-accounts"] });
       queryClient.invalidateQueries({ queryKey: ["/api/bank-transactions"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/vendor-credits"] });
       toast({ title: "Payment deleted successfully" });
       setDeletingPayment(null);
     },
@@ -590,7 +610,7 @@ export default function Bills() {
       }
       toast({
         title: "Error",
-        description: "Failed to delete payment",
+        description: apiErrorMessage(error),
         variant: "destructive",
       });
     },
@@ -681,12 +701,6 @@ export default function Bills() {
       default:
         return <Badge variant="outline">Pending</Badge>;
     }
-  };
-
-  const calculateBalance = (bill: BillWithRelations) => {
-    const total = parseFloat(bill?.total || "0");
-    const paid = parseFloat(bill?.amountPaid || "0");
-    return total - paid - Number(bill?.amountCredited || "0");
   };
 
   const activeVendors = useMemo(() => vendors?.filter(v => v.isActive), [vendors]);
@@ -1131,7 +1145,7 @@ export default function Bills() {
                       </p>
                       {bill?.status !== "paid" && parseFloat(bill?.amountPaid || "0") > 0 && (
                         <p className="text-xs text-muted-foreground">
-                          Balance: {formatCurrency(calculateBalance(bill).toString())}
+                          Balance: {formatCurrency((billBalanceCents(bill) / 100).toFixed(2))}
                         </p>
                       )}
                     </div>
@@ -1148,19 +1162,21 @@ export default function Bills() {
                             View Details
                           </Link>
                         </DropdownMenuItem>
-                        {bill.status !== "paid" && (
+                        {bill.status !== "paid" && bill.status !== "draft" && bill.status !== "void" && (
                           <DropdownMenuItem onSelect={() => {
+                            paymentRequestId.current = crypto.randomUUID();
                             setPayingBill(bill);
-                            setPaymentAmount(calculateBalance(bill).toFixed(2));
+                            const balanceCents = billBalanceCents(bill);
+                            setPaymentAmount(balanceCents > 0 ? (balanceCents / 100).toFixed(2) : "");
                           }}>
                             <DollarSign className="h-4 w-4 mr-2" />
                             Record Payment
                           </DropdownMenuItem>
                         )}
-                        {bill.payments && bill.payments.length > 0 && (
-                          <DropdownMenuItem onSelect={() => setViewingPaymentsBill(bill)}>
+                        {!!bill.paymentCount && (
+                          <DropdownMenuItem onSelect={() => setViewingPaymentsBillId(bill.id)}>
                             <FileText className="h-4 w-4 mr-2" />
-                            View Payments ({bill.payments.length})
+                            View Payments ({bill.paymentCount})
                           </DropdownMenuItem>
                         )}
                         <DropdownMenuItem onSelect={() => handleOpenDialog(bill)}>
@@ -1215,7 +1231,7 @@ export default function Bills() {
         setPaymentMethod("check");
         setPaymentReference("");
       }}>
-        <DialogContent className="max-w-md">
+        <DialogContent className="max-w-md max-h-[calc(100dvh-2rem)] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>Record Payment</DialogTitle>
             <DialogDescription className="sr-only">Record a payment for this bill</DialogDescription>
@@ -1241,7 +1257,7 @@ export default function Bills() {
                 {Number(payingBill?.amountCredited || 0) > 0 && <div className="flex items-center justify-between text-sm"><span>Vendor Credits</span><span>-{formatCurrency(payingBill?.amountCredited || "0")}</span></div>}
                 <div className="flex items-center justify-between text-sm font-semibold border-t pt-1">
                   <span>Remaining Balance</span>
-                  <span data-testid="text-remaining-balance">{formatCurrency(calculateBalance(payingBill!).toString())}</span>
+                  <span data-testid="text-remaining-balance">{formatCurrency(paymentBalance)}</span>
                 </div>
               </div>
             </div>
@@ -1276,18 +1292,17 @@ export default function Bills() {
                   type="number"
                   step="0.01"
                   min="0.01"
-                  max={calculateBalance(payingBill!).toFixed(2)}
                   value={paymentAmount}
                   onChange={(e) => setPaymentAmount(e.target.value)}
                   placeholder="0.00"
                   data-testid="input-payment-amount"
                 />
                 <p className="text-xs text-muted-foreground mt-1" data-testid="text-payment-hint">
-                  Enter a partial or full amount (max {formatCurrency(calculateBalance(payingBill!).toString())})
+                  Any amount above the balance becomes vendor credit.
                 </p>
-                {paymentAmount && !isNaN(parseFloat(paymentAmount)) && parseFloat(paymentAmount) > calculateBalance(payingBill!) && (
+                {paymentAmount && !paymentSplit && (
                   <p className="text-xs text-destructive mt-1" data-testid="text-payment-error">
-                    Amount exceeds remaining balance
+                    Enter a positive amount with at most two decimal places
                   </p>
                 )}
               </div>
@@ -1320,20 +1335,27 @@ export default function Bills() {
                 />
               </div>
             </div>
+            {paymentSplit && paymentSplit.creditCents > 0 && (
+              <p className="rounded-md border p-3 text-sm" data-testid="text-payment-credit-preview">
+                {formatCurrency((paymentSplit.appliedCents / 100).toFixed(2))} pays this bill.
+                {" "}{formatCurrency((paymentSplit.creditCents / 100).toFixed(2))} becomes available vendor credit.
+              </p>
+            )}
             <div className="flex justify-end gap-2">
               <Button variant="outline" onClick={() => setPayingBill(null)}>
                 Cancel
               </Button>
               <Button
-                onClick={() => payingBill && paymentMutation.mutate({ 
+                onClick={() => payingBill && paymentSplit && paymentMutation.mutate({
                   billId: payingBill.id, 
                   amount: paymentAmount,
                   bankAccountId: parseInt(paymentBankAccountId),
                   paymentDate,
                   paymentMethod,
                   reference: paymentReference || undefined,
+                  expectedCreditCents: paymentSplit.creditCents,
                 })}
-                disabled={paymentMutation.isPending || !paymentAmount || !paymentBankAccountId || isNaN(parseFloat(paymentAmount)) || parseFloat(paymentAmount) <= 0 || parseFloat(paymentAmount) > calculateBalance(payingBill!)}
+                disabled={paymentMutation.isPending || !paymentBankAccountId || !paymentSplit || paymentBalanceCents <= 0 || !paymentDate}
                 data-testid="button-confirm-payment"
               >
                 Record Payment
@@ -1343,21 +1365,23 @@ export default function Bills() {
         </DialogContent>
       </Dialog>
 
-      <Dialog open={!!viewingPaymentsBill} onOpenChange={() => setViewingPaymentsBill(null)}>
+      <Dialog open={viewingPaymentsBillId !== null} onOpenChange={() => setViewingPaymentsBillId(null)}>
         <DialogContent className="max-w-lg">
           <DialogHeader>
             <DialogTitle>Payment History</DialogTitle>
             <DialogDescription className="sr-only">View payment history for this bill</DialogDescription>
           </DialogHeader>
           <div className="space-y-4">
-            <div>
+            {paymentHistoryFailed && <p role="alert">Could not load payments for this bill.</p>}
+            {!viewingPaymentsBill && !paymentHistoryFailed && <p role="status">Loading payments…</p>}
+            {viewingPaymentsBill && <div>
               <p className="text-sm text-muted-foreground">Bill to {viewingPaymentsBill?.vendor?.name}</p>
               <p className="text-sm">
                 Total: {formatCurrency(viewingPaymentsBill?.total || "0")} | 
                 Paid: {formatCurrency(viewingPaymentsBill?.amountPaid || "0")} |
-                Balance: {formatCurrency(viewingPaymentsBill ? calculateBalance(viewingPaymentsBill).toString() : "0")}
+                Balance: {formatCurrency(viewingPaymentsBill ? (billBalanceCents(viewingPaymentsBill) / 100).toFixed(2) : "0")}
               </p>
-            </div>
+            </div>}
             <div className="border rounded-md divide-y">
               {viewingPaymentsBill?.payments?.map((payment) => {
                 const bankAccount = activeBankAccounts?.find(a => a.id === payment.bankAccountId);
@@ -1367,6 +1391,11 @@ export default function Bills() {
                       <p className="text-sm font-medium">
                         {formatCurrency(payment.amount)}
                       </p>
+                      {payment.vendorCreditAmount && (
+                        <p className="text-xs text-muted-foreground">
+                          Includes {formatCurrency(payment.vendorCreditAmount)} in vendor credit
+                        </p>
+                      )}
                       <p className="text-xs text-muted-foreground">
                         {format(parseLocalDateFromISO(payment.paymentDate)!, "MMM d, yyyy")} via {payment.paymentMethod}
                       </p>
@@ -1375,7 +1404,7 @@ export default function Bills() {
                         {payment.reference && ` - Ref: ${payment.reference}`}
                       </p>
                     </div>
-                    <div className="flex gap-1">
+                    {!payment.checkDetails && <div className="flex gap-1">
                       <Button
                         size="icon"
                         variant="ghost"
@@ -1399,11 +1428,11 @@ export default function Bills() {
                       >
                         <Trash2 className="h-4 w-4 text-destructive" />
                       </Button>
-                    </div>
+                    </div>}
                   </div>
                 );
               })}
-              {(!viewingPaymentsBill?.payments || viewingPaymentsBill.payments.length === 0) && (
+              {viewingPaymentsBill && !viewingPaymentsBill.payments?.length && (
                 <p className="p-3 text-sm text-muted-foreground text-center">No payments recorded</p>
               )}
             </div>
@@ -1489,20 +1518,27 @@ export default function Bills() {
                 />
               </div>
             </div>
+            {editSplit && (editSplit.creditCents > 0 || editingPayment?.vendorCreditAmount) && (
+              <p className="rounded-md border p-3 text-sm">
+                {formatCurrency((editSplit.appliedCents / 100).toFixed(2))} pays this bill.
+                {" "}Vendor credit from this payment: {formatCurrency((editSplit.creditCents / 100).toFixed(2))}.
+              </p>
+            )}
             <div className="flex justify-end gap-2">
               <Button variant="outline" onClick={() => setEditingPayment(null)}>
                 Cancel
               </Button>
               <Button
-                onClick={() => editingPayment && updatePaymentMutation.mutate({ 
+                onClick={() => editingPayment && editSplit && updatePaymentMutation.mutate({
                   paymentId: editingPayment.id, 
                   amount: paymentAmount,
                   bankAccountId: parseInt(paymentBankAccountId),
                   paymentDate,
                   paymentMethod,
                   reference: paymentReference || undefined,
+                  expectedCreditCents: editSplit.creditCents,
                 })}
-                disabled={updatePaymentMutation.isPending || !paymentAmount || !paymentBankAccountId}
+                disabled={updatePaymentMutation.isPending || !editSplit || !paymentBankAccountId || !paymentDate}
                 data-testid="button-confirm-edit-payment"
               >
                 Update Payment

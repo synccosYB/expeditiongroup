@@ -55,7 +55,7 @@ async function lockCredit(tx: Tx, id: number) {
   if (!credit) throw new VendorCreditError("Vendor credit not found");
   return credit;
 }
-async function available(tx: Tx, credit: typeof vendorCredits.$inferSelect) {
+export async function availableVendorCredit(tx: Tx, credit: typeof vendorCredits.$inferSelect) {
   const applications = await tx
     .select()
     .from(vendorCreditApplications)
@@ -177,7 +177,7 @@ export async function applyVendorCredit(
       moneyToCents(bill.total) -
       moneyToCents(bill.amountPaid || "0") -
       credited;
-    if (cents > (await available(tx, credit)))
+    if (cents > (await availableVendorCredit(tx, credit)))
       throw new VendorCreditError("Amount exceeds available vendor credit");
     if (cents > due)
       throw new VendorCreditError("Amount exceeds the unpaid bill balance");
@@ -247,7 +247,7 @@ export async function refundVendorCredit(
       );
     checkDate(input.date, credit.creditDate);
     const cents = moneyToCents(input.amount);
-    if (cents > (await available(tx, credit)))
+    if (cents > (await availableVendorCredit(tx, credit)))
       throw new VendorCreditError("Amount exceeds available vendor credit");
     const [vendor] = await tx
       .select()
@@ -301,6 +301,8 @@ export async function removeVendorCreditEntry(
   return database.transaction(async (tx) => {
     const credit = await lockCredit(tx, creditId);
     if (kind === "credit") {
+      if (credit.sourceBillPaymentId)
+        throw new VendorCreditError("Edit or delete the source payment in Bills to change this credit");
       const applications = await tx
         .select()
         .from(vendorCreditApplications)

@@ -59,7 +59,7 @@ export function registerVendorCreditRoutes(app: Express) {
         })
         .from(vendorCredits)
         .innerJoin(vendors, eq(vendors.id, vendorCredits.vendorId))
-        .innerJoin(accounts, eq(accounts.id, vendorCredits.accountId))
+        .leftJoin(accounts, eq(accounts.id, vendorCredits.accountId))
         .orderBy(desc(vendorCredits.creditDate), desc(vendorCredits.id));
       const applications = await db
         .select({

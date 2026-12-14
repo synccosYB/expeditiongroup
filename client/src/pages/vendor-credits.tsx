@@ -288,7 +288,7 @@ export default function VendorCredits() {
                   >
                     Record Refund
                   </Button>
-                  {!credit.applications.length && !credit.refunds.length && (
+                  {!credit.sourceBillPaymentId && !credit.applications.length && !credit.refunds.length && (
                     <Button
                       variant="ghost"
                       onClick={() =>
@@ -319,7 +319,7 @@ export default function VendorCredits() {
                 ))}
               </div>
               <p className="text-sm">
-                {credit.accountName}
+                {credit.sourceBillPaymentId ? "Bill overpayment" : credit.accountName}
                 {credit.memo ? ` · ${credit.memo}` : ""}
               </p>
               {!!(credit.applications.length + credit.refunds.length) && (
