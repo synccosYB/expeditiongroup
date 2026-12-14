@@ -6698,14 +6698,14 @@ export async function registerRoutes(
     try {
       const user = await storage.getUser(req.session.userId!);
       if (user?.role !== "admin" && user?.role !== "super_admin") return res.status(403).json({ message: "Forbidden" });
-      const deleted = await storage.undoLatestCompletedBankReconciliation(parseInt(req.params.id), req.session.userId!);
-      if (!deleted) return res.status(404).json({ message: "Completed reconciliation not found" });
-      res.json({ success: true });
+      const undone = await storage.undoLatestCompletedBankReconciliation(parseInt(req.params.id), req.session.userId!);
+      if (!undone) return res.status(404).json({ message: "Completed reconciliation not found" });
+      res.json({ success: true, message: "Reconciliation reopened. Bank transactions were preserved." });
     } catch (error) {
-      const message = error instanceof Error ? error.message : "Failed to delete reconciliation";
+      const message = error instanceof Error ? error.message : "Failed to undo reconciliation";
       if (message.includes("Only the latest")) return res.status(409).json({ message });
       console.error("Error undoing completed reconciliation:", error);
-      res.status(500).json({ message: "Failed to delete reconciliation" });
+      res.status(500).json({ message: "Failed to undo reconciliation" });
     }
   });
 
