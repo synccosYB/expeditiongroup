@@ -592,51 +592,51 @@ export default function BankReconciliationPage() {
         </div>
       ) : (
         <>
-          <div className="grid gap-4 md:grid-cols-3 lg:grid-cols-6">
-            <Card>
-              <CardContent className="pt-6">
+          <div className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-6">
+            <Card className="min-w-0">
+              <CardContent className="min-w-0 px-4 pt-5 sm:px-6 sm:pt-6">
                 <p className="text-sm text-muted-foreground">Opening Balance</p>
-                <p className="text-2xl font-bold" data-testid="text-opening-balance">
+                <p className="whitespace-nowrap text-xl font-bold tabular-nums xl:text-2xl" data-testid="text-opening-balance">
                   ${openingBalance.toLocaleString("en-US", { minimumFractionDigits: 2 })}
                 </p>
               </CardContent>
             </Card>
-            <Card>
-              <CardContent className="pt-6">
+            <Card className="min-w-0">
+              <CardContent className="min-w-0 px-4 pt-5 sm:px-6 sm:pt-6">
                 <p className="text-sm text-muted-foreground">{isCreditCard ? "Cleared Charges" : "Cleared Checks/Payments"}</p>
-                <p className={`text-2xl font-bold ${isCreditCard ? "text-green-600" : "text-red-600"}`} data-testid="text-cleared-checks-payments">
+                <p className={`whitespace-nowrap text-xl font-bold tabular-nums xl:text-2xl ${isCreditCard ? "text-green-600" : "text-red-600"}`} data-testid="text-cleared-checks-payments">
                   {isCreditCard ? "+" : "-"}${clearedChecksAndPaymentsTotal.toLocaleString("en-US", { minimumFractionDigits: 2 })}
                 </p>
               </CardContent>
             </Card>
-            <Card>
-              <CardContent className="pt-6">
+            <Card className="min-w-0">
+              <CardContent className="min-w-0 px-4 pt-5 sm:px-6 sm:pt-6">
                 <p className="text-sm text-muted-foreground">{isCreditCard ? "Cleared Payments/Credits" : "Cleared Deposits/Credits"}</p>
-                <p className={`text-2xl font-bold ${isCreditCard ? "text-red-600" : "text-green-600"}`} data-testid="text-cleared-deposits-credits">
+                <p className={`whitespace-nowrap text-xl font-bold tabular-nums xl:text-2xl ${isCreditCard ? "text-red-600" : "text-green-600"}`} data-testid="text-cleared-deposits-credits">
                   {isCreditCard ? "-" : "+"}${clearedDepositsAndCreditsTotal.toLocaleString("en-US", { minimumFractionDigits: 2 })}
                 </p>
               </CardContent>
             </Card>
-            <Card>
-              <CardContent className="pt-6">
+            <Card className="min-w-0">
+              <CardContent className="min-w-0 px-4 pt-5 sm:px-6 sm:pt-6">
                 <p className="text-sm text-muted-foreground">Cleared Balance</p>
-                <p className="text-2xl font-bold" data-testid="text-cleared-balance">
+                <p className="whitespace-nowrap text-xl font-bold tabular-nums xl:text-2xl" data-testid="text-cleared-balance">
                   ${clearedBalance.toLocaleString("en-US", { minimumFractionDigits: 2 })}
                 </p>
               </CardContent>
             </Card>
-            <Card>
-              <CardContent className="pt-6">
+            <Card className="min-w-0">
+              <CardContent className="min-w-0 px-4 pt-5 sm:px-6 sm:pt-6">
                 <p className="text-sm text-muted-foreground">Statement Balance</p>
-                <p className="text-2xl font-bold" data-testid="text-statement-balance">
+                <p className="whitespace-nowrap text-xl font-bold tabular-nums xl:text-2xl" data-testid="text-statement-balance">
                   ${statementBalance.toLocaleString("en-US", { minimumFractionDigits: 2 })}
                 </p>
               </CardContent>
             </Card>
             <Card className={difference === "0.00" ? "border-green-500" : "border-yellow-500"}>
-              <CardContent className="pt-6">
+              <CardContent className="min-w-0 px-4 pt-5 sm:px-6 sm:pt-6">
                 <p className="text-sm text-muted-foreground">Difference</p>
-                <p className={`text-2xl font-bold ${difference === "0.00" ? "text-green-600" : "text-yellow-600"}`} data-testid="text-difference">
+                <p className={`whitespace-nowrap text-xl font-bold tabular-nums xl:text-2xl ${difference === "0.00" ? "text-green-600" : "text-yellow-600"}`} data-testid="text-difference">
                   ${Math.abs(parseFloat(difference)).toLocaleString("en-US", { minimumFractionDigits: 2 })}
                 </p>
               </CardContent>
