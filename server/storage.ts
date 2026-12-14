@@ -472,7 +472,7 @@ export interface IStorage {
   createBankReconciliation(reconciliation: InsertBankReconciliation): Promise<BankReconciliation>;
   updateBankReconciliation(id: number, reconciliation: Partial<InsertBankReconciliation>): Promise<BankReconciliation | undefined>;
   updateLatestCompletedBankReconciliation(id: number, changes: { statementDate: Date; statementEndingBalance: string; notes?: string | null }, userId: string): Promise<BankReconciliation | undefined>;
-  deleteLatestCompletedBankReconciliation(id: number, userId: string): Promise<boolean>;
+  undoLatestCompletedBankReconciliation(id: number, userId: string): Promise<boolean>;
   updateBankReconciliationActivityDate(id: number): Promise<BankReconciliation | undefined>;
   completeBankReconciliation(id: number, userId: string): Promise<BankReconciliation | undefined>;
   getTransactionsByReconciliationId(reconciliationId: number): Promise<BankTransaction[]>;
@@ -3346,6 +3346,16 @@ export class DatabaseStorage implements IStorage {
 
       const [account] = await tx.select().from(bankAccounts).where(eq(bankAccounts.id, current.bankAccountId)).for("update");
       if (!account) throw new Error("Bank account not found.");
+      const originalTransactions = await tx.select().from(bankTransactions).where(eq(bankTransactions.reconciliationId, id));
+      const creditCard = account.accountType === "credit_card";
+      const originalMovement = originalTransactions.reduce((sum, transaction) => {
+        const amount = Number(transaction.amount || 0);
+        const isCredit = transaction.transactionType === "deposit" || transaction.transactionType === "refund";
+        return sum + (isCredit !== creditCard ? amount : -amount);
+      }, 0);
+      const openingBalance = previous
+        ? Number(previous.statementEndingBalance || 0)
+        : Number(account.openingBalance || 0) - originalMovement;
 
       // Rebuild this reconciliation's membership for the edited statement date.
       await tx.update(bankTransactions).set({ isReconciled: false, reconciliationId: null, updatedAt: new Date() })
@@ -3359,15 +3369,11 @@ export class DatabaseStorage implements IStorage {
         ));
 
       const linkedTransactions = await tx.select().from(bankTransactions).where(eq(bankTransactions.reconciliationId, id));
-      const creditCard = account.accountType === "credit_card";
       const movement = linkedTransactions.reduce((sum, transaction) => {
         const amount = Number(transaction.amount || 0);
         const isCredit = transaction.transactionType === "deposit" || transaction.transactionType === "refund";
         return sum + (isCredit !== creditCard ? amount : -amount);
       }, 0);
-      const openingBalance = previous
-        ? Number(previous.statementEndingBalance || 0)
-        : Number(account.openingBalance || 0) - movement;
       const clearedBalance = openingBalance + movement;
       const endingBalance = Number(changes.statementEndingBalance);
       const difference = endingBalance - clearedBalance;
@@ -3403,7 +3409,7 @@ export class DatabaseStorage implements IStorage {
       const history = await tx.select().from(bankReconciliations)
         .where(and(eq(bankReconciliations.bankAccountId, current.bankAccountId), eq(bankReconciliations.status, "completed")))
         .orderBy(desc(bankReconciliations.statementDate), desc(bankReconciliations.id));
-      if (history[0]?.id !== id) throw new Error("Only the latest completed reconciliation can be deleted.");
+      if (history[0]?.id !== id) throw new Error("Only the latest completed reconciliation can be undone.");
 
       const [account] = await tx.select().from(bankAccounts).where(eq(bankAccounts.id, current.bankAccountId)).for("update");
       if (!account) throw new Error("Bank account not found.");
@@ -3425,10 +3431,10 @@ export class DatabaseStorage implements IStorage {
         .where(eq(bankAccounts.id, current.bankAccountId));
       await tx.insert(auditLogs).values({
         userId,
-        action: "delete",
+        action: "update",
         entityType: "bank_reconciliation",
         entityId: String(id),
-        description: "Deleted the latest completed bank reconciliation; transaction links and opening balance were restored.",
+        description: "Undid the latest completed bank reconciliation; underlying transactions were retained and made available to reconcile again.",
         metadata: { bankAccountId: current.bankAccountId, statementDate: current.statementDate, statementEndingBalance: current.statementEndingBalance, restoredOpeningBalance },
       });
       await tx.delete(bankReconciliations).where(eq(bankReconciliations.id, id));
