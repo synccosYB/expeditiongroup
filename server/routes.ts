@@ -6682,7 +6682,7 @@ export async function registerRoutes(
         statementEndingBalance: z.string().trim().min(1).max(20).refine((value) => Number.isFinite(Number(value))),
         notes: z.string().nullable().optional(),
       }).parse(req.body);
-      const reconciliation = await storage.updateLatestCompletedBankReconciliation(parseInt(req.params.id), parsed);
+      const reconciliation = await storage.updateLatestCompletedBankReconciliation(parseInt(req.params.id), parsed, req.session.userId!);
       if (!reconciliation) return res.status(404).json({ message: "Completed reconciliation not found" });
       res.json(reconciliation);
     } catch (error) {
@@ -6698,7 +6698,7 @@ export async function registerRoutes(
     try {
       const user = await storage.getUser(req.session.userId!);
       if (user?.role !== "admin" && user?.role !== "super_admin") return res.status(403).json({ message: "Forbidden" });
-      const deleted = await storage.deleteLatestCompletedBankReconciliation(parseInt(req.params.id));
+      const deleted = await storage.deleteLatestCompletedBankReconciliation(parseInt(req.params.id), req.session.userId!);
       if (!deleted) return res.status(404).json({ message: "Completed reconciliation not found" });
       res.json({ success: true });
     } catch (error) {
