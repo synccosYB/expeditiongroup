@@ -21,8 +21,8 @@ async function invoke(complete: Complete, body: unknown = { text: original }, en
 
 test("AI Fix sends text to the editor and returns its complete corrected response", async () => {
   const result = await invoke(async params => {
-    assert.equal(params.model, "gpt-5-mini");
-    assert.equal(params.reasoning_effort, "minimal");
+    assert.equal(params.model, "gpt-5.4-mini");
+    assert.equal(params.reasoning_effort, undefined);
     assert.equal(params.max_completion_tokens, 8192);
     assert.equal(params.messages[1].content, original);
     return { choices: [{ finish_reason: "stop", message: { content: corrected } }] };
