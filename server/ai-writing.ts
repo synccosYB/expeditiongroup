@@ -77,7 +77,7 @@ export function createImproveTextHandler(
       return res.status(400).json({ message: "Enter text to improve (maximum 10,000 characters).", code: "invalid_text" });
     }
     try {
-      const model = env.AI_WRITING_OPENAI_MODEL?.trim() || "gpt-5-mini";
+      const model = env.AI_WRITING_OPENAI_MODEL?.trim() || "gpt-5.4-mini";
       const response = await complete(completionParams(parsed.data.text, model));
       const choice = response.choices[0];
       const improved = choice?.message.content?.trim();
