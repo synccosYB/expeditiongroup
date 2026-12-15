@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Sparkles, Loader2 } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
-import { apiRequest } from "@/lib/queryClient";
+import { apiRequest, apiErrorMessage } from "@/lib/queryClient";
 import {
   Tooltip,
   TooltipContent,
@@ -35,17 +35,22 @@ export function AIImproveButton({ getText, onImproved, disabled, context }: AIIm
     try {
       const res = await apiRequest("POST", "/api/ai/improve-text", { text });
       const data = await res.json();
-      if (data.improved) {
-        onImproved(data.improved);
-        toast({
-          title: "Text improved",
-          description: "Spelling, grammar, and clarity have been enhanced.",
-        });
+      if (typeof data.improved !== "string" || !data.improved.trim()) {
+        throw new Error("The AI did not return corrected text. Your original text has not changed.");
       }
-    } catch (error: any) {
+      if (data.improved === text) {
+        toast({ title: "No changes needed", description: "The AI returned the original text." });
+        return;
+      }
+      onImproved(data.improved);
+      toast({
+        title: "Text improved",
+        description: "Spelling, grammar, and clarity have been enhanced.",
+      });
+    } catch (error: unknown) {
       toast({
         title: "AI improvement failed",
-        description: "Could not improve text. Please try again.",
+        description: error instanceof Error ? apiErrorMessage(error) : "Could not improve text. Your original text has not changed. Please try again.",
         variant: "destructive",
       });
     } finally {
