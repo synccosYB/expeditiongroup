@@ -1,3 +1,4 @@
+import { copyDefaultProjectFolders } from "./user-preferences";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import {
   documents, associates, checklistInstances, checklistTemplates, projects,
@@ -50,12 +51,15 @@ async function copyPermitDefault(tx: Transaction, project: typeof projects.$infe
     return { id: checklist.id, created: true };
 }
 
-export async function createPermitProject(database: Database, project: InsertProject) {
+export async function createPermitProject(database: Database, project: InsertProject, defaultFoldersUserId?: string) {
   return database.transaction(async (tx) => {
     const [created] = await tx.insert(projects)
       .values({ ...project, ...await projectMunicipality(tx, project) }).returning();
     const checklist = await copyPermitDefault(tx, created);
-    return checklist ? { ...created, defaultChecklistId: checklist.id } : created;
+    const defaultFolderCount = defaultFoldersUserId
+      ? await copyDefaultProjectFolders(tx, created.id, defaultFoldersUserId) : 0;
+    return { ...created, ...(checklist ? { defaultChecklistId: checklist.id } : {}),
+      ...(defaultFolderCount ? { defaultFolderCount } : {}) };
   });
 }
 

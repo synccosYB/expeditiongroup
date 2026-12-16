@@ -1,3 +1,4 @@
+import { recordSuccessfulLogin } from "./user-preferences";
 import type { Express, Request, Response, NextFunction } from "express";
 import session from "express-session";
 import bcrypt from "bcrypt";
@@ -75,6 +76,8 @@ export function setupAuth(app: Express) {
         role: "client",
       });
 
+      // Record only successful authentication, not failed password attempts or page visits.
+      await recordSuccessfulLogin(db, user.id).catch(error => console.error("Failed to record login:", error));
       // Set session
       req.session.userId = user.id;
 
@@ -114,6 +117,8 @@ export function setupAuth(app: Express) {
         return res.status(401).json({ message: "Invalid email or password" });
       }
 
+      // Record only successful authentication, not failed password attempts or page visits.
+      await recordSuccessfulLogin(db, user.id).catch(error => console.error("Failed to record login:", error));
       // Set session
       req.session.userId = user.id;
 

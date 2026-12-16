@@ -1,3 +1,5 @@
+import { useAuth } from "@/hooks/useAuth";
+import { projectFolderPreferencesKey, type ProjectFolderPreferences } from "@shared/project-folder-defaults";
 import { RecordWorkspace } from "@/components/record-workspace";
 import { useState, useEffect } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
@@ -116,11 +118,13 @@ const statusOptionsWithArchived = [
 
 export default function Projects() {
   const { toast } = useToast();
+  const { user } = useAuth();
   const searchString = useSearch();
   const [, setLocation] = useLocation();
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<string>("all");
   const [isDialogOpen, setIsDialogOpen] = useState(false);
+  const [applyDefaultFolders, setApplyDefaultFolders] = useState(true);
   const [editingProject, setEditingProject] = useState<(Project & { client: Client }) | null>(null);
   const [deletingProject, setDeletingProject] = useState<(Project & { client: Client }) | null>(null);
   const [relatedDataCounts, setRelatedDataCounts] = useState<RelatedDataCounts | null>(null);
@@ -202,6 +206,13 @@ export default function Projects() {
     enabled: isDialogOpen,
   });
 
+  const { data: folderPreferences, isError: folderPreferencesError, isLoading: loadingFolderPreferences } = useQuery<ProjectFolderPreferences>({
+    queryKey: [projectFolderPreferencesKey, user?.id], enabled: !!user && isDialogOpen && !editingProject,
+    queryFn: async () => (await apiRequest("GET", projectFolderPreferencesKey)).json(),
+    refetchOnMount: "always",
+  });
+  const defaultFolderPreset = folderPreferences?.templates.find(template => template.id === folderPreferences.templateId);
+
   const form = useForm<ProjectFormData>({
     resolver: zodResolver(projectFormSchema),
     defaultValues: {
@@ -241,16 +252,18 @@ export default function Projects() {
     mutationFn: async (data: ProjectFormData) => {
       const payload = {
         ...data,
+        applyDefaultFolders,
         permitType: normalizePermitType(data.permitType) || null,
         startDate: data.startDate ? parseLocalDate(data.startDate) : null,
         targetEndDate: data.targetEndDate ? parseLocalDate(data.targetEndDate) : null,
       };
       const response = await apiRequest("POST", "/api/projects", payload);
-      return await response.json() as Project & { defaultChecklistId?: number };
+      return await response.json() as Project & { defaultChecklistId?: number; defaultFolderCount?: number };
     },
     onSuccess: (project) => {
       invalidateDashboardQueries();
-      toast({ title: project.defaultChecklistId ? "Project created with its permit checklist" : "Project created successfully" });
+      toast({ title: project.defaultChecklistId ? "Project created with its permit checklist" : "Project created successfully",
+        description: project.defaultFolderCount ? `${project.defaultFolderCount} default folders created.` : undefined });
       setIsDialogOpen(false);
       form.reset();
       if (project.defaultChecklistId) setLocation(`/projects/${project.id}?tab=checklists`);
@@ -428,6 +441,7 @@ export default function Projects() {
       });
     } else {
       setEditingProject(null);
+      setApplyDefaultFolders(true);
       form.reset();
     }
     setIsDialogOpen(true);
@@ -807,6 +821,18 @@ export default function Projects() {
                     )}
                   />
                 </div>
+                {!editingProject && (
+                  <div className="rounded-md border p-3 space-y-2 text-sm" data-testid="project-default-folders-preview">
+                    <label className="flex items-center gap-2 font-medium">
+                      <input type="checkbox" checked={applyDefaultFolders} onChange={e => setApplyDefaultFolders(e.target.checked)} />
+                      Use my default project folders
+                    </label>
+                    {loadingFolderPreferences ? <p className="text-muted-foreground">Loading folder preset…</p>
+                      : folderPreferencesError ? <p className="text-muted-foreground">Preview unavailable. Your saved preference will still be applied if checked.</p>
+                      : defaultFolderPreset ? <p className="text-muted-foreground">{defaultFolderPreset.name}: {defaultFolderPreset.folderNames.join(", ")}</p>
+                      : <p className="text-muted-foreground">No default selected. <Link href="/settings" className="underline">Set up default folders in Settings.</Link></p>}
+                  </div>
+                )}
                 <div className="flex justify-end gap-4">
                   <Button
                     type="button"

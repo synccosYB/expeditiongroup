@@ -345,6 +345,18 @@ export const folderTemplates = pgTable("folder_templates", {
   updatedAt: timestamp("updated_at").defaultNow(),
 });
 
+// Private per-account preferences reference the existing shared template catalog.
+export const userProjectFolderDefaults = pgTable("user_project_folder_defaults", {
+  userId: varchar("user_id").primaryKey().references(() => users.id, { onDelete: "cascade" }),
+  templateId: integer("template_id").notNull().references(() => folderTemplates.id, { onDelete: "cascade" }),
+});
+
+// Dedicated login activity avoids exposing timestamps through project/client user relations.
+export const userLoginActivity = pgTable("user_login_activity", {
+  userId: varchar("user_id").primaryKey().references(() => users.id, { onDelete: "cascade" }),
+  lastLoginAt: timestamp("last_login_at", { withTimezone: true }).notNull(),
+});
+
 // Checklist Templates table
 export const checklistTemplates = pgTable("checklist_templates", {
   id: integer("id").primaryKey().generatedAlwaysAsIdentity(),

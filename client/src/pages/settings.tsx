@@ -1,3 +1,6 @@
+import { ProjectFolderPreferences } from "@/components/project-folder-preferences";
+import { filterUsersByLogin, type LoginPeriod, type UserScope } from "@/lib/login-filter";
+import { Label } from "@/components/ui/label";
 import { useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
@@ -66,6 +69,8 @@ const addUserSchema = z.object({
 type PasswordResetFormData = z.infer<typeof passwordResetSchema>;
 type AddUserFormData = z.infer<typeof addUserSchema>;
 
+type UserWithLogin = User & { lastLoginAt: string | null };
+
 export default function SettingsPage() {
   const { toast } = useToast();
   const [selectedUser, setSelectedUser] = useState<User | null>(null);
@@ -74,9 +79,16 @@ export default function SettingsPage() {
   const [isAddUserDialogOpen, setIsAddUserDialogOpen] = useState(false);
   const [selectedRole, setSelectedRole] = useState<"admin" | "client">("client");
 
-  const { data: users, isLoading } = useQuery<User[]>({
+  const [loginPeriod, setLoginPeriod] = useState<LoginPeriod>("all");
+  const [userScope, setUserScope] = useState<UserScope>("all");
+  const [loginFrom, setLoginFrom] = useState("");
+  const [loginTo, setLoginTo] = useState("");
+  const { data: users, isLoading, isError: usersError, refetch: refetchUsers } = useQuery<UserWithLogin[]>({
     queryKey: ["/api/users"],
+    refetchInterval: 60_000,
+    refetchOnWindowFocus: "always",
   });
+  const filteredUsers = filterUsersByLogin(users ?? [], loginPeriod, userScope, loginFrom, loginTo);
 
   const { data: resetRequests, isLoading: isLoadingRequests } = useQuery<PasswordResetRequest[]>({
     queryKey: ["/api/auth/password-reset-requests"],
@@ -233,6 +245,8 @@ export default function SettingsPage() {
         </div>
       </div>
 
+      <ProjectFolderPreferences />
+
       <Card>
         <CardHeader className="flex flex-row items-center justify-between gap-4">
           <div>
@@ -241,7 +255,7 @@ export default function SettingsPage() {
               User Management
             </CardTitle>
             <CardDescription>
-              View all users, change roles, and reset passwords
+              Filter by last successful login, change roles, and reset passwords
             </CardDescription>
           </div>
           <Button
@@ -256,8 +270,38 @@ export default function SettingsPage() {
           </Button>
         </CardHeader>
         <CardContent>
+          <div className="grid gap-3 sm:grid-cols-2 mb-4">
+            <div>
+              <Label htmlFor="login-time-slot">Time Slot Filter</Label>
+              <select id="login-time-slot" data-testid="select-login-period" className="w-full h-10 rounded-md border bg-background px-3 text-sm" value={loginPeriod} onChange={e => setLoginPeriod(e.target.value as LoginPeriod)}>
+                <option value="all">All time</option>
+                <option value="today">Today</option>
+                <option value="24h">Last 24 hours</option>
+                <option value="7d">Last 7 days</option>
+                <option value="30d">Last 30 days</option>
+                <option value="custom">Custom date and time</option>
+                <option value="unknown">No recorded login</option>
+              </select>
+            </div>
+            <div>
+              <Label htmlFor="login-user-scope">Users</Label>
+              <select id="login-user-scope" className="w-full h-10 rounded-md border bg-background px-3 text-sm" value={userScope} onChange={e => setUserScope(e.target.value as UserScope)}>
+                <option value="all">All users</option><option value="staff">Me and colleagues (staff)</option><option value="client">Clients</option>
+              </select>
+            </div>
+            {loginPeriod === "custom" && <>
+              <div><Label htmlFor="login-from">From (local time)</Label><Input id="login-from" type="datetime-local" value={loginFrom} onChange={e => setLoginFrom(e.target.value)} max={loginTo || undefined} /></div>
+              <div><Label htmlFor="login-to">To (local time)</Label><Input id="login-to" type="datetime-local" value={loginTo} onChange={e => setLoginTo(e.target.value)} min={loginFrom || undefined} /></div>
+              {loginFrom && loginTo && loginFrom > loginTo && <p className="text-sm text-destructive">From must be before To.</p>}
+            </>}
+          </div>
+          <div className="flex items-center justify-between gap-2 mb-3">
+            <p className="text-sm text-muted-foreground">{filteredUsers.length} of {users?.length ?? 0} users · most recent login first</p>
+            <Button variant="outline" size="sm" onClick={() => refetchUsers()}>Refresh</Button>
+          </div>
+          {usersError && <p role="alert" className="text-sm text-destructive mb-3">Could not refresh user activity. Try Refresh.</p>}
           <div className="space-y-3">
-            {users?.map((user) => (
+            {filteredUsers.map((user) => (
               <div
                 key={user.id}
                 className="flex items-center justify-between gap-4 p-4 rounded-lg border bg-card"
@@ -277,6 +321,9 @@ export default function SettingsPage() {
                       {[user.firstName, user.lastName].filter(Boolean).join(" ")}
                     </p>
                   )}
+                  <p className="text-sm text-muted-foreground" data-testid={`text-last-login-${user.id}`}>
+                    Last login: {user.lastLoginAt ? format(new Date(user.lastLoginAt), "MM/dd/yyyy h:mm a") : "No recorded login"}
+                  </p>
                 </div>
                 <div className="flex items-center gap-2">
                   <Button
@@ -300,9 +347,9 @@ export default function SettingsPage() {
                 </div>
               </div>
             ))}
-            {(!users || users.length === 0) && (
+            {!usersError && filteredUsers.length === 0 && (
               <p className="text-center text-muted-foreground py-8">
-                No users found
+                No users match these filters
               </p>
             )}
           </div>

@@ -1,0 +1,30 @@
+name: Login and project folder preferences
+on:
+  pull_request:
+    paths:
+      - 'client/src/pages/settings.tsx'
+      - 'client/src/pages/projects.tsx'
+      - 'client/src/components/project-folder-preferences.tsx'
+      - 'client/src/lib/login-filter*'
+      - 'shared/project-folder-defaults.ts'
+      - 'shared/schema.ts'
+      - 'server/auth.ts'
+      - 'server/user-preferences.ts'
+      - 'server/municipal-permits.ts'
+      - 'server/routes.ts'
+      - 'server/storage.ts'
+      - 'server/__tests__/user-preferences.test.ts'
+      - 'package*.json'
+      - '.github/workflows/user-preferences.yml'
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - run: node --import tsx --test client/src/lib/login-filter.test.ts server/__tests__/user-preferences.test.ts server/__tests__/municipal-permits.test.ts
+      - run: npm run build

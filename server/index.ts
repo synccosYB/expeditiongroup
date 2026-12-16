@@ -1,3 +1,4 @@
+import { migrateUserPreferences } from "./user-preferences";
 import express, { type Request, Response, NextFunction } from "express";
 import { registerRoutes } from "./routes";
 import { serveStatic } from "./static";
@@ -124,6 +125,7 @@ function runStartupMaintenance() {
   await migrateLegacyMunicipalities(db);
   await migrateVendorOverpaymentSchema(db);
   await migrateJournalBankTransactions(db);
+  await migrateUserPreferences(db);
   await registerRoutes(httpServer, app);
 
   app.use((err: any, _req: Request, res: Response, _next: NextFunction) => {
