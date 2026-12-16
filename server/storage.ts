@@ -167,7 +167,7 @@ export interface IStorage {
   getProjects(): Promise<(Project & { client: Client })[]>;
   getProjectsByClientId(clientId: number): Promise<(Project & { client: Client })[]>;
   getProject(id: number): Promise<(Project & { client: Client; tasks: Task[]; notes: (Note & { user?: User })[]; timeLogs: (TimeLog & { user?: User })[]; timeEntries: TimeEntry[] }) | undefined>;
-  createProject(project: InsertProject): Promise<Project & { defaultChecklistId?: number }>;
+  createProject(project: InsertProject, defaultFoldersUserId?: string): Promise<Project & { defaultChecklistId?: number; defaultFolderCount?: number }>;
   updateProject(id: number, project: Partial<InsertProject>): Promise<Project | undefined>;
   deleteProject(id: number): Promise<boolean>;
   getProjectsByStatus(): Promise<{ status: string; count: number }[]>;
@@ -755,8 +755,8 @@ export class DatabaseStorage implements IStorage {
     };
   }
 
-  async createProject(project: InsertProject): Promise<Project & { defaultChecklistId?: number }> {
-    return createPermitProject(db, project);
+  async createProject(project: InsertProject, defaultFoldersUserId?: string): Promise<Project & { defaultChecklistId?: number; defaultFolderCount?: number }> {
+    return createPermitProject(db, project, defaultFoldersUserId);
   }
 
   async updateProject(id: number, project: Partial<InsertProject>): Promise<Project | undefined> {

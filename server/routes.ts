@@ -1,3 +1,5 @@
+import { getLastLogins, getProjectFolderPreferences, saveProjectFolderPreference, FolderPreferenceError } from "./user-preferences";
+import { defaultFolderPreferenceSchema, folderNamesSchema, projectFolderPreferencesKey } from "@shared/project-folder-defaults";
 import { createImproveTextHandler } from "./ai-writing";
 import { createDailyActivityHandler } from "./daily-activity";
 import { mutateBillExpense } from "./vendor-bill-expense-service";
@@ -937,14 +939,15 @@ export async function registerRoutes(
         return res.status(403).json({ message: "Forbidden" });
       }
       const parsed = insertProjectSchema.parse(req.body) as InsertProject;
-      const project = await storage.createProject(parsed);
+      const applyDefaultFolders = z.boolean().default(true).parse(req.body.applyDefaultFolders);
+      const project = await storage.createProject(parsed, applyDefaultFolders ? user.id : undefined);
       sendWebhook("project.created", { project }, { id: req.session.userId!, email: user?.email });
       res.status(201).json(project);
     } catch (error) {
       if (error instanceof ZodError) {
         return res.status(400).json({ message: "Invalid input", errors: error.errors });
       }
-      if (error instanceof MunicipalWorkflowError) {
+      if (error instanceof MunicipalWorkflowError || error instanceof FolderPreferenceError) {
         return res.status(400).json({ message: error.message });
       }
       console.error("Error creating project:", error);
@@ -2116,6 +2119,37 @@ export async function registerRoutes(
     }
   });
 
+  // Only the signed-in staff member can read or modify their personal default.
+  app.get(projectFolderPreferencesKey, isAuthenticated, async (req, res) => {
+    try {
+      const user = await storage.getUser(req.session.userId!);
+      if (user?.role !== "admin" && user?.role !== "super_admin") {
+        return res.status(403).json({ message: "Forbidden" });
+      }
+      res.json(await getProjectFolderPreferences(db, user.id));
+    } catch (error) {
+      console.error("Error loading project folder defaults:", error);
+      res.status(500).json({ message: "Failed to load project folder defaults" });
+    }
+  });
+  app.put(projectFolderPreferencesKey, isAuthenticated, async (req, res) => {
+    try {
+      const user = await storage.getUser(req.session.userId!);
+      if (user?.role !== "admin" && user?.role !== "super_admin") {
+        return res.status(403).json({ message: "Forbidden" });
+      }
+      const preference = defaultFolderPreferenceSchema.parse(req.body);
+      await saveProjectFolderPreference(db, user.id, preference);
+      res.json(await getProjectFolderPreferences(db, user.id));
+    } catch (error) {
+      if (error instanceof ZodError || error instanceof FolderPreferenceError) {
+        return res.status(400).json({ message: error instanceof ZodError ? error.issues[0]?.message : error.message });
+      }
+      console.error("Error saving project folder defaults:", error);
+      res.status(500).json({ message: "Failed to save project folder defaults" });
+    }
+  });
+
   // Folder Templates
   app.get("/api/folder-templates", isAuthenticated, async (req: any, res) => {
     try {
@@ -2138,9 +2172,12 @@ export async function registerRoutes(
       if (user?.role !== "admin" && user?.role !== "super_admin") {
         return res.status(403).json({ message: "Forbidden" });
       }
-      const template = await storage.createFolderTemplate(req.body);
+      const parsed = z.object({ name: z.string().trim().min(1).max(255),
+        entityType: z.enum(["project", "associate"]), folderNames: folderNamesSchema }).parse(req.body);
+      const template = await storage.createFolderTemplate(parsed);
       res.status(201).json(template);
     } catch (error) {
+      if (error instanceof ZodError) return res.status(400).json({ message: error.issues[0]?.message });
       console.error("Error creating folder template:", error);
       res.status(500).json({ message: "Failed to create folder template" });
     }
@@ -2152,10 +2189,13 @@ export async function registerRoutes(
       if (user?.role !== "admin" && user?.role !== "super_admin") {
         return res.status(403).json({ message: "Forbidden" });
       }
-      const updated = await storage.updateFolderTemplate(parseInt(req.params.id), req.body);
+      const parsed = z.object({ name: z.string().trim().min(1).max(255),
+        folderNames: folderNamesSchema }).partial().parse(req.body);
+      const updated = await storage.updateFolderTemplate(parseInt(req.params.id), parsed);
       if (!updated) return res.status(404).json({ message: "Template not found" });
       res.json(updated);
     } catch (error) {
+      if (error instanceof ZodError) return res.status(400).json({ message: error.issues[0]?.message });
       console.error("Error updating folder template:", error);
       res.status(500).json({ message: "Failed to update folder template" });
     }
@@ -2540,8 +2580,9 @@ export async function registerRoutes(
       if (user?.role !== "admin" && user?.role !== "super_admin") {
         return res.status(403).json({ message: "Forbidden" });
       }
-      const allUsers = await storage.getAllUsers();
-      res.json(allUsers.map(({ passwordHash, ...u }) => u));
+      const [allUsers, loginTimes] = await Promise.all([storage.getAllUsers(), getLastLogins(db)]);
+      const lastLogins = new Map(loginTimes.map(login => [login.userId, login.lastLoginAt]));
+      res.json(allUsers.map(({ passwordHash, ...u }) => ({ ...u, lastLoginAt: lastLogins.get(u.id) ?? null })));
     } catch (error) {
       console.error("Error fetching users:", error);
       res.status(500).json({ message: "Failed to fetch users" });
@@ -4792,7 +4833,7 @@ export async function registerRoutes(
       ].filter(Boolean).join(", ") || intake.currentAddress || "";
       
       // Create project from intake data, linked to the existing client
-      const [newProject] = await db.insert(projects).values({
+      const newProject = await storage.createProject({
         clientId: existingClient.id,
         name: intake.projectName || `${intake.ownerName} - New Project`,
         description: intake.varianceFromSubdivision || intake.specialPermitUse || null,
@@ -4804,7 +4845,7 @@ export async function registerRoutes(
         status: "intake",
         priority: "normal",
         isVisibleToClient: true,
-      }).returning();
+      }, user.id);
       
       // Update intake with linkage to client and project
       await db.update(intakeApplications)
@@ -4833,6 +4874,7 @@ export async function registerRoutes(
         project: newProject,
       });
     } catch (error) {
+      if (error instanceof FolderPreferenceError) return res.status(400).json({ message: error.message });
       console.error("Error converting intake application:", error);
       res.status(500).json({ message: "Failed to convert intake application" });
     }
