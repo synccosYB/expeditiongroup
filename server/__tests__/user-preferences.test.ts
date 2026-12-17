@@ -81,4 +81,11 @@ test("login records are truthful, defaults belong to the creator, and folders co
   assert.equal((await database.select().from(projects)).length, before);
   await database.delete(folderTemplates).where(eq(folderTemplates.id, bob.templateId!));
   assert.equal((await getProjectFolderPreferences(database, "alice")).templateId, null);
+  assert.equal((await getProjectFolderPreferences(database, "bob")).templateId, null);
+  assert.equal((await getProjectFolderPreferences(database, "alice")).templates.some(t => t.id === bob.templateId), false);
+  assert.deepEqual(await getFolders(p2.id), ["Billing"]);
+  assert.deepEqual(await getFolders(p5.id), ["Billing"]);
+  assert.deepEqual(await getFolders(p1.id), ["Permits", "Plans"]);
+  const p6 = await createPermitProject(database, projectData("After preset deletion"), "bob");
+  assert.deepEqual(await getFolders(p6.id), []);
 });
