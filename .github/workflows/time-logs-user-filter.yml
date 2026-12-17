@@ -1,0 +1,21 @@
+name: Time logs user filter
+on:
+  pull_request:
+    paths:
+      - 'client/src/pages/time-logs.tsx'
+      - 'client/src/lib/time-log-filter*'
+      - 'client/src/lib/dateUtils.ts'
+      - 'package*.json'
+      - '.github/workflows/time-logs-user-filter.yml'
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - run: TZ=America/New_York node --import tsx --test client/src/lib/time-log-filter.test.ts
+      - run: npm run build

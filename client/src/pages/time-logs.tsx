@@ -23,13 +23,14 @@ import {
 } from "@/components/ui/dialog";
 import { Badge } from "@/components/ui/badge";
 import { Switch } from "@/components/ui/switch";
-import { Search, Clock, ExternalLink, Calendar, CheckCircle, Pencil, FileText, Loader2 } from "lucide-react";
+import { Search, Clock, ExternalLink, Calendar, CheckCircle, Pencil, FileText, Loader2, UserRound } from "lucide-react";
 import { TaskTypeBadge } from "@/components/status-badge";
 import { EmptyState } from "@/components/empty-state";
 import { ListSkeleton } from "@/components/loading-skeleton";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest, queryClient, invalidateDashboardQueries, LIST_PAGE_REFETCH_INTERVAL_MS } from "@/lib/queryClient";
 import type { TimeLog, TimeEntry, Project, User, Task, Client, Invoice } from "@shared/schema";
+import { filterTimeLogs, sumTimeLogHours } from "@/lib/time-log-filter";
 import { formatTimeRange12h, formatLocalDate, parseLocalDateFromISO } from "@/lib/dateUtils";
 
 type TimeLogWithRelations = TimeLog & { project: Project; user?: User };
@@ -39,6 +40,8 @@ type UnifiedTimeLog = {
   id: string;
   originalId: number;
   source: "legacy" | "entry";
+  userId: string;
+  userName: string;
   description: string;
   projectId: number;
   projectName: string;
@@ -71,6 +74,7 @@ const typeOptions = [
 export default function TimeLogs() {
   const [searchQuery, setSearchQuery] = useState("");
   const [typeFilter, setTypeFilter] = useState("all");
+  const [userFilter, setUserFilter] = useState("all");
   const [dateFrom, setDateFrom] = useState("");
   const [dateTo, setDateTo] = useState("");
   const [editingLog, setEditingLog] = useState<UnifiedTimeLog | null>(null);
@@ -89,6 +93,15 @@ export default function TimeLogs() {
     refetchInterval: LIST_PAGE_REFETCH_INTERVAL_MS,
     refetchOnWindowFocus: "always",
   });
+
+  const { data: users, isError: usersError } = useQuery<Pick<User, "id" | "firstName" | "lastName" | "email" | "role">[]>({
+    queryKey: ["/api/users"],
+  });
+  const userDirectory = new Map(users?.map(user => [user.id, user]));
+  const userName = (id: string) => {
+    const user = userDirectory.get(id);
+    return user ? [user.firstName, user.lastName].filter(Boolean).join(" ") || user.email : "Unknown user";
+  };
 
   const { data: projects } = useQuery<(Project & { client: Client })[]>({
     queryKey: ["/api/projects"],
@@ -205,6 +218,8 @@ export default function TimeLogs() {
       id: `log-${log.id}`,
       originalId: log.id,
       source: "legacy" as const,
+      userId: log.userId,
+      userName: userName(log.userId),
       description: log.taskDescription,
       projectId: log.projectId,
       projectName: log.project?.name || "Unknown Project",
@@ -220,6 +235,8 @@ export default function TimeLogs() {
       id: `entry-${entry.id}`,
       originalId: entry.id,
       source: "entry" as const,
+      userId: entry.userId,
+      userName: userName(entry.userId),
       description: entry.task?.title || "Task",
       projectId: entry.projectId,
       projectName: entry.project?.name || "Unknown Project",
@@ -237,26 +254,18 @@ export default function TimeLogs() {
     return (a.startTime || "").localeCompare(b.startTime || "");
   });
 
-  const filteredLogs = unifiedLogs.filter((log) => {
-    const matchesSearch =
-      log.description.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      log.projectName.toLowerCase().includes(searchQuery.toLowerCase());
-    const matchesType = typeFilter === "all" || log.type === typeFilter;
-
-    let matchesDateRange = true;
-    if (dateFrom || dateTo) {
-      const parsed = log.date ? parseLocalDateFromISO(log.date) : null;
-      if (parsed) {
-        const logYmd = `${parsed.getFullYear()}-${String(parsed.getMonth() + 1).padStart(2, '0')}-${String(parsed.getDate()).padStart(2, '0')}`;
-        if (dateFrom && logYmd < dateFrom) matchesDateRange = false;
-        if (dateTo && logYmd > dateTo) matchesDateRange = false;
-      }
-    }
-
-    return matchesSearch && matchesType && matchesDateRange;
-  });
-
-  const totalHours = filteredLogs.reduce((sum, log) => sum + log.totalHours, 0);
+  // Include all staff, plus any account actually attached to an existing record.
+  // Options are independent of the date/type/search filters so zero-hour periods remain selectable.
+  const userIds = new Set([
+    ...(users ?? []).filter(user => user.role === "admin" || user.role === "super_admin").map(user => user.id),
+    ...unifiedLogs.map(log => log.userId),
+  ]);
+  const userOptions = [...userIds].map(id => {
+    const user = userDirectory.get(id);
+    return { value: `user:${id}`, label: user ? `${userName(id)} (${user.email})` : `Unknown user (${id.slice(-8)})` };
+  }).sort((a, b) => a.label.localeCompare(b.label));
+  const filteredLogs = filterTimeLogs(unifiedLogs, { searchQuery, typeFilter, userFilter, dateFrom, dateTo });
+  const totalHours = sumTimeLogHours(filteredLogs);
 
   if (isLoading) {
     return (
@@ -335,12 +344,22 @@ export default function TimeLogs() {
             ))}
           </SelectContent>
         </Select>
-        {(dateFrom || dateTo || typeFilter !== "all" || searchQuery) && (
+        <Select value={userFilter} onValueChange={setUserFilter}>
+          <SelectTrigger className="w-full sm:w-56" aria-label="Filter by user" data-testid="select-time-log-user-filter">
+            <SelectValue placeholder="All Users" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">All Users</SelectItem>
+            {userOptions.map(option => <SelectItem key={option.value} value={option.value}>{option.label}</SelectItem>)}
+          </SelectContent>
+        </Select>
+        {(dateFrom || dateTo || typeFilter !== "all" || userFilter !== "all" || searchQuery) && (
           <Button
             variant="ghost"
             onClick={() => {
               setSearchQuery("");
               setTypeFilter("all");
+              setUserFilter("all");
               setDateFrom("");
               setDateTo("");
             }}
@@ -351,6 +370,7 @@ export default function TimeLogs() {
         )}
       </div>
 
+      {usersError && <p role="alert" className="text-sm text-destructive">Could not load user names. Time entries are still grouped by their recorded user IDs.</p>}
       {filteredLogs.length > 0 ? (
         <div className="space-y-3">
           {filteredLogs.map((log) => (
@@ -376,6 +396,7 @@ export default function TimeLogs() {
                         <Calendar className="h-3 w-3" />
                         {formatLocalDate(log.date)}
                       </span>
+                      <span className="flex items-center gap-1" data-testid={`time-log-user-${log.id}`}><UserRound className="h-3 w-3" />{log.userName}</span>
                       {log.startTime && log.endTime && (
                         <span>{formatTimeRange12h(log.startTime, log.endTime)}</span>
                       )}
@@ -439,7 +460,7 @@ export default function TimeLogs() {
             <EmptyState
               icon={Clock}
               title="No time logs found"
-              description={searchQuery || typeFilter !== "all" || dateFrom || dateTo
+              description={searchQuery || typeFilter !== "all" || userFilter !== "all" || dateFrom || dateTo
                 ? "Try adjusting your filters"
                 : "Time logs will appear here when you log time on projects"}
             />
