@@ -1,7 +1,7 @@
 export type LoginPeriod = "all" | "today" | "24h" | "7d" | "30d" | "custom" | "unknown";
-export type UserScope = "all" | "staff" | "client";
+export type UserScope = "all" | "staff" | "client" | `user:${string}`;
 
-type LoginUser = { role: string; lastLoginAt: string | Date | null; email: string };
+type LoginUser = { id: string; role: string; lastLoginAt: string | Date | null; email: string };
 
 function loginTime(value: LoginUser["lastLoginAt"]) {
   if (!value) return null;
@@ -24,6 +24,7 @@ export function filterUsersByLogin<T extends LoginUser>(
   const max = period === "custom" && customTo ? new Date(customTo).getTime()
     : period === "all" || period === "custom" ? Infinity : end;
   return users.filter(user => {
+    if (scope.startsWith("user:") && user.id !== scope.slice(5)) return false;
     if (scope === "staff" && user.role !== "admin" && user.role !== "super_admin") return false;
     if (scope === "client" && user.role !== "client") return false;
     if (period === "all") return true;
