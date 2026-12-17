@@ -89,6 +89,14 @@ export default function SettingsPage() {
     refetchOnWindowFocus: "always",
   });
   const filteredUsers = filterUsersByLogin(users ?? [], loginPeriod, userScope, loginFrom, loginTo);
+  // Populate from the complete authorized user list, not the time-filtered results.
+  const selectableUsers = [...(users ?? [])].sort((a, b) => a.email.localeCompare(b.email));
+  const individualUserOptions = (staff: boolean) => selectableUsers.filter(user =>
+    staff ? user.role === "admin" || user.role === "super_admin" : user.role === "client"
+  ).map(user => {
+    const name = [user.firstName, user.lastName].filter(Boolean).join(" ");
+    return <option key={user.id} value={`user:${user.id}`}>{name ? `${name} (${user.email})` : user.email}</option>;
+  });
 
   const { data: resetRequests, isLoading: isLoadingRequests } = useQuery<PasswordResetRequest[]>({
     queryKey: ["/api/auth/password-reset-requests"],
@@ -284,9 +292,13 @@ export default function SettingsPage() {
               </select>
             </div>
             <div>
-              <Label htmlFor="login-user-scope">Users</Label>
+              <Label htmlFor="login-user-scope">User Filter</Label>
               <select id="login-user-scope" className="w-full h-10 rounded-md border bg-background px-3 text-sm" value={userScope} onChange={e => setUserScope(e.target.value as UserScope)}>
-                <option value="all">All users</option><option value="staff">Me and colleagues (staff)</option><option value="client">Clients</option>
+                <option value="all">All users</option>
+                <option value="staff">Me and colleagues (staff)</option>
+                <option value="client">All clients</option>
+                <optgroup label="Individual staff">{individualUserOptions(true)}</optgroup>
+                <optgroup label="Individual clients">{individualUserOptions(false)}</optgroup>
               </select>
             </div>
             {loginPeriod === "custom" && <>
