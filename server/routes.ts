@@ -551,7 +551,7 @@ export async function registerRoutes(
               if (detailLines.length > 0) detailLines.push("");
               detailLines.push("DOCUMENTS PROCESSED:");
               for (const doc of dateDocs) {
-                const p = await storage.getProject(doc.projectId);
+                const p = doc.projectId == null ? undefined : await storage.getProject(doc.projectId);
                 detailLines.push(`• ${p?.name || "Unknown"}: ${doc.fileName} (${doc.documentStatus || "uploaded"})`);
               }
             }
@@ -3131,11 +3131,11 @@ export async function registerRoutes(
         clientId: user.clientId,
         action: "document_uploaded",
         entityType: "document",
-        entityId: document.id,
-        details: JSON.stringify({
+        entityId: document.id.toString(),
+        metadata: {
           fileName: document.fileName,
           projectId,
-        }),
+        },
         isVisibleToClient: true,
       });
 
@@ -3303,7 +3303,7 @@ export async function registerRoutes(
       const updatedDocument = await storage.updateDocument(documentId, updateData);
 
       // Log the document review action
-      const project = await storage.getProject(document.projectId);
+      const project = document.projectId == null ? undefined : await storage.getProject(document.projectId);
       if (project) {
         await storage.createAuditLog({
           userId: req.session.userId,
@@ -3311,12 +3311,12 @@ export async function registerRoutes(
           action: parsed.documentStatus === "accepted" ? "document_accepted" : 
                   parsed.documentStatus === "rejected" ? "document_rejected" : "document_reviewed",
           entityType: "document",
-          entityId: documentId,
-          details: JSON.stringify({
+          entityId: documentId.toString(),
+          metadata: {
             fileName: document.fileName,
             status: parsed.documentStatus,
             rejectionReason: parsed.rejectionReason,
-          }),
+          },
           isVisibleToClient: true,
         });
       }
@@ -4854,7 +4854,7 @@ export async function registerRoutes(
         city: intake.locationTown || intake.locationVillage || "",
         state: "NY",
         zip: "",
-        jobType: "residential",
+
         status: "intake",
         priority: "normal",
         isVisibleToClient: true,
@@ -4967,7 +4967,7 @@ export async function registerRoutes(
       // Log the action
       await storage.createAuditLog({
         userId: user.id,
-        action: "link_intake",
+        action: "update",
         entityType: "project",
         entityId: projectId.toString(),
         description: `Linked intake application #${intakeId} to project #${projectId}`,
@@ -7941,7 +7941,7 @@ export async function registerRoutes(
               if (detailLines.length > 0) detailLines.push("");
               detailLines.push("DOCUMENTS PROCESSED:");
               for (const doc of documentsProcessed) {
-                const project = await storage.getProject(doc.projectId);
+                const project = doc.projectId == null ? undefined : await storage.getProject(doc.projectId);
                 detailLines.push(`• ${project?.name || "Unknown"}: ${doc.fileName} (${doc.documentStatus || "uploaded"})`);
               }
             }

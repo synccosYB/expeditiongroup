@@ -360,7 +360,7 @@ export default function IntakeForm() {
                             <FormItem>
                               <FormLabel>Name of Owner *</FormLabel>
                               <FormControl>
-                                <Input {...field} data-testid="input-owner-name" />
+                                <Input {...field} value={field.value ?? ""} data-testid="input-owner-name" />
                               </FormControl>
                               <FormMessage />
                             </FormItem>
@@ -375,7 +375,7 @@ export default function IntakeForm() {
                             <FormItem>
                               <FormLabel>Name of Business (if applicable)</FormLabel>
                               <FormControl>
-                                <Input {...field} data-testid="input-business-name" />
+                                <Input {...field} value={field.value ?? ""} data-testid="input-business-name" />
                               </FormControl>
                             </FormItem>
                           )}
@@ -388,7 +388,7 @@ export default function IntakeForm() {
                           <FormItem>
                             <FormLabel>Home Number</FormLabel>
                             <FormControl>
-                              <Input {...field} data-testid="input-home-number" />
+                              <Input {...field} value={field.value ?? ""} data-testid="input-home-number" />
                             </FormControl>
                           </FormItem>
                         )}
@@ -400,7 +400,7 @@ export default function IntakeForm() {
                           <FormItem>
                             <FormLabel>Cell Number</FormLabel>
                             <FormControl>
-                              <Input {...field} data-testid="input-cell-number" />
+                              <Input {...field} value={field.value ?? ""} data-testid="input-cell-number" />
                             </FormControl>
                           </FormItem>
                         )}
@@ -412,7 +412,7 @@ export default function IntakeForm() {
                           <FormItem>
                             <FormLabel>Email</FormLabel>
                             <FormControl>
-                              <Input type="email" {...field} data-testid="input-email" />
+                              <Input type="email" {...field} value={field.value ?? ""} data-testid="input-email" />
                             </FormControl>
                             <FormMessage />
                           </FormItem>
@@ -425,7 +425,7 @@ export default function IntakeForm() {
                           <FormItem>
                             <FormLabel>Alternate Email</FormLabel>
                             <FormControl>
-                              <Input type="email" {...field} data-testid="input-alt-email" />
+                              <Input type="email" {...field} value={field.value ?? ""} data-testid="input-alt-email" />
                             </FormControl>
                           </FormItem>
                         )}
@@ -438,7 +438,7 @@ export default function IntakeForm() {
                             <FormItem>
                               <FormLabel>Current Address (Street, City, State, Postal Code)</FormLabel>
                               <FormControl>
-                                <Textarea {...field} data-testid="input-current-address" />
+                                <Textarea {...field} value={field.value ?? ""} data-testid="input-current-address" />
                               </FormControl>
                             </FormItem>
                           )}
@@ -471,7 +471,7 @@ export default function IntakeForm() {
                               <FormItem>
                                 <FormLabel>Mailing Address</FormLabel>
                                 <FormControl>
-                                  <Textarea {...field} data-testid="input-mailing-address" />
+                                  <Textarea {...field} value={field.value ?? ""} data-testid="input-mailing-address" />
                                 </FormControl>
                               </FormItem>
                             )}
@@ -485,7 +485,7 @@ export default function IntakeForm() {
                           <FormItem>
                             <FormLabel>Date of Birth</FormLabel>
                             <FormControl>
-                              <Input {...field} placeholder="MM/DD/YYYY" data-testid="input-dob" />
+                              <Input {...field} value={field.value ?? ""} placeholder="MM/DD/YYYY" data-testid="input-dob" />
                             </FormControl>
                           </FormItem>
                         )}
@@ -497,7 +497,7 @@ export default function IntakeForm() {
                           <FormItem>
                             <FormLabel>SS# or FID#</FormLabel>
                             <FormControl>
-                              <Input {...field} data-testid="input-ss-fid" />
+                              <Input {...field} value={field.value ?? ""} data-testid="input-ss-fid" />
                             </FormControl>
                           </FormItem>
                         )}
@@ -536,7 +536,7 @@ export default function IntakeForm() {
                               <FormItem>
                                 <FormLabel>Name of Second Owner</FormLabel>
                                 <FormControl>
-                                  <Input {...field} data-testid="input-second-owner-name" />
+                                  <Input {...field} value={field.value ?? ""} data-testid="input-second-owner-name" />
                                 </FormControl>
                               </FormItem>
                             )}
@@ -550,7 +550,7 @@ export default function IntakeForm() {
                               <FormItem>
                                 <FormLabel>Name of Business (if applicable)</FormLabel>
                                 <FormControl>
-                                  <Input {...field} data-testid="input-second-owner-business" />
+                                  <Input {...field} value={field.value ?? ""} data-testid="input-second-owner-business" />
                                 </FormControl>
                               </FormItem>
                             )}
@@ -563,7 +563,7 @@ export default function IntakeForm() {
                             <FormItem>
                               <FormLabel>Home Number</FormLabel>
                               <FormControl>
-                                <Input {...field} data-testid="input-second-owner-home" />
+                                <Input {...field} value={field.value ?? ""} data-testid="input-second-owner-home" />
                               </FormControl>
                             </FormItem>
                           )}
@@ -575,7 +575,7 @@ export default function IntakeForm() {
                             <FormItem>
                               <FormLabel>Cell Number</FormLabel>
                               <FormControl>
-                                <Input {...field} data-testid="input-second-owner-cell" />
+                                <Input {...field} value={field.value ?? ""} data-testid="input-second-owner-cell" />
                               </FormControl>
                             </FormItem>
                           )}
@@ -587,7 +587,7 @@ export default function IntakeForm() {
                             <FormItem>
                               <FormLabel>Email</FormLabel>
                               <FormControl>
-                                <Input type="email" {...field} data-testid="input-second-owner-email" />
+                                <Input type="email" {...field} value={field.value ?? ""} data-testid="input-second-owner-email" />
                               </FormControl>
                             </FormItem>
                           )}
@@ -599,7 +599,7 @@ export default function IntakeForm() {
                             <FormItem>
                               <FormLabel>Alternate Email</FormLabel>
                               <FormControl>
-                                <Input type="email" {...field} data-testid="input-second-owner-alt-email" />
+                                <Input type="email" {...field} value={field.value ?? ""} data-testid="input-second-owner-alt-email" />
                               </FormControl>
                             </FormItem>
                           )}
@@ -612,7 +612,7 @@ export default function IntakeForm() {
                               <FormItem>
                                 <FormLabel>Current Address</FormLabel>
                                 <FormControl>
-                                  <Textarea {...field} data-testid="input-second-owner-address" />
+                                  <Textarea {...field} value={field.value ?? ""} data-testid="input-second-owner-address" />
                                 </FormControl>
                               </FormItem>
                             )}
@@ -645,7 +645,7 @@ export default function IntakeForm() {
                                 <FormItem>
                                   <FormLabel>Mailing Address</FormLabel>
                                   <FormControl>
-                                    <Textarea {...field} data-testid="input-second-owner-mailing" />
+                                    <Textarea {...field} value={field.value ?? ""} data-testid="input-second-owner-mailing" />
                                   </FormControl>
                                 </FormItem>
                               )}
@@ -659,7 +659,7 @@ export default function IntakeForm() {
                             <FormItem>
                               <FormLabel>Date of Birth</FormLabel>
                               <FormControl>
-                                <Input {...field} placeholder="MM/DD/YYYY" data-testid="input-second-owner-dob" />
+                                <Input {...field} value={field.value ?? ""} placeholder="MM/DD/YYYY" data-testid="input-second-owner-dob" />
                               </FormControl>
                             </FormItem>
                           )}
@@ -671,7 +671,7 @@ export default function IntakeForm() {
                             <FormItem>
                               <FormLabel>SS# or FID#</FormLabel>
                               <FormControl>
-                                <Input {...field} data-testid="input-second-owner-ss-fid" />
+                                <Input {...field} value={field.value ?? ""} data-testid="input-second-owner-ss-fid" />
                               </FormControl>
                             </FormItem>
                           )}
@@ -695,7 +695,7 @@ export default function IntakeForm() {
                             <FormItem>
                               <FormLabel>Project Name</FormLabel>
                               <FormControl>
-                                <Input {...field} data-testid="input-project-name" />
+                                <Input {...field} value={field.value ?? ""} data-testid="input-project-name" />
                               </FormControl>
                             </FormItem>
                           )}
@@ -708,7 +708,7 @@ export default function IntakeForm() {
                           <FormItem>
                             <FormLabel>Section</FormLabel>
                             <FormControl>
-                              <Input {...field} data-testid="input-section" />
+                              <Input {...field} value={field.value ?? ""} data-testid="input-section" />
                             </FormControl>
                           </FormItem>
                         )}
@@ -720,7 +720,7 @@ export default function IntakeForm() {
                           <FormItem>
                             <FormLabel>Block</FormLabel>
                             <FormControl>
-                              <Input {...field} data-testid="input-block" />
+                              <Input {...field} value={field.value ?? ""} data-testid="input-block" />
                             </FormControl>
                           </FormItem>
                         )}
@@ -732,7 +732,7 @@ export default function IntakeForm() {
                           <FormItem>
                             <FormLabel>Lot</FormLabel>
                             <FormControl>
-                              <Input {...field} data-testid="input-lot" />
+                              <Input {...field} value={field.value ?? ""} data-testid="input-lot" />
                             </FormControl>
                           </FormItem>
                         )}
@@ -745,7 +745,7 @@ export default function IntakeForm() {
                             <FormItem>
                               <FormLabel>Current Zoning</FormLabel>
                               <FormControl>
-                                <Input {...field} data-testid="input-current-zoning" />
+                                <Input {...field} value={field.value ?? ""} data-testid="input-current-zoning" />
                               </FormControl>
                             </FormItem>
                           )}
@@ -766,7 +766,7 @@ export default function IntakeForm() {
                           <FormItem>
                             <FormLabel>On the _____ side of</FormLabel>
                             <FormControl>
-                              <Input {...field} placeholder="e.g., North, South" data-testid="input-location-side" />
+                              <Input {...field} value={field.value ?? ""} placeholder="e.g., North, South" data-testid="input-location-side" />
                             </FormControl>
                           </FormItem>
                         )}
@@ -778,7 +778,7 @@ export default function IntakeForm() {
                           <FormItem>
                             <FormLabel>Street Name</FormLabel>
                             <FormControl>
-                              <Input {...field} data-testid="input-location-street" />
+                              <Input {...field} value={field.value ?? ""} data-testid="input-location-street" />
                             </FormControl>
                           </FormItem>
                         )}
@@ -790,7 +790,7 @@ export default function IntakeForm() {
                           <FormItem>
                             <FormLabel>Feet</FormLabel>
                             <FormControl>
-                              <Input {...field} data-testid="input-location-feet" />
+                              <Input {...field} value={field.value ?? ""} data-testid="input-location-feet" />
                             </FormControl>
                           </FormItem>
                         )}
@@ -802,7 +802,7 @@ export default function IntakeForm() {
                           <FormItem>
                             <FormLabel>Of</FormLabel>
                             <FormControl>
-                              <Input {...field} data-testid="input-location-of" />
+                              <Input {...field} value={field.value ?? ""} data-testid="input-location-of" />
                             </FormControl>
                           </FormItem>
                         )}
@@ -814,7 +814,7 @@ export default function IntakeForm() {
                           <FormItem>
                             <FormLabel>In the Town of</FormLabel>
                             <FormControl>
-                              <Input {...field} data-testid="input-location-town" />
+                              <Input {...field} value={field.value ?? ""} data-testid="input-location-town" />
                             </FormControl>
                           </FormItem>
                         )}
@@ -826,7 +826,7 @@ export default function IntakeForm() {
                           <FormItem>
                             <FormLabel>Village of</FormLabel>
                             <FormControl>
-                              <Input {...field} data-testid="input-location-village" />
+                              <Input {...field} value={field.value ?? ""} data-testid="input-location-village" />
                             </FormControl>
                           </FormItem>
                         )}
@@ -846,7 +846,7 @@ export default function IntakeForm() {
                           <FormItem>
                             <FormLabel>Acreage of Parcel</FormLabel>
                             <FormControl>
-                              <Input {...field} data-testid="input-acreage" />
+                              <Input {...field} value={field.value ?? ""} data-testid="input-acreage" />
                             </FormControl>
                           </FormItem>
                         )}
@@ -858,7 +858,7 @@ export default function IntakeForm() {
                           <FormItem>
                             <FormLabel>Zoning District</FormLabel>
                             <FormControl>
-                              <Input {...field} data-testid="input-zoning-district" />
+                              <Input {...field} value={field.value ?? ""} data-testid="input-zoning-district" />
                             </FormControl>
                           </FormItem>
                         )}
@@ -870,7 +870,7 @@ export default function IntakeForm() {
                           <FormItem>
                             <FormLabel>School District</FormLabel>
                             <FormControl>
-                              <Input {...field} data-testid="input-school-district" />
+                              <Input {...field} value={field.value ?? ""} data-testid="input-school-district" />
                             </FormControl>
                           </FormItem>
                         )}
@@ -882,7 +882,7 @@ export default function IntakeForm() {
                           <FormItem>
                             <FormLabel>Postal District</FormLabel>
                             <FormControl>
-                              <Input {...field} data-testid="input-postal-district" />
+                              <Input {...field} value={field.value ?? ""} data-testid="input-postal-district" />
                             </FormControl>
                           </FormItem>
                         )}
@@ -894,7 +894,7 @@ export default function IntakeForm() {
                           <FormItem>
                             <FormLabel>Fire District</FormLabel>
                             <FormControl>
-                              <Input {...field} data-testid="input-fire-district" />
+                              <Input {...field} value={field.value ?? ""} data-testid="input-fire-district" />
                             </FormControl>
                           </FormItem>
                         )}
@@ -906,7 +906,7 @@ export default function IntakeForm() {
                           <FormItem>
                             <FormLabel>Ambulance District</FormLabel>
                             <FormControl>
-                              <Input {...field} data-testid="input-ambulance-district" />
+                              <Input {...field} value={field.value ?? ""} data-testid="input-ambulance-district" />
                             </FormControl>
                           </FormItem>
                         )}
@@ -918,7 +918,7 @@ export default function IntakeForm() {
                           <FormItem>
                             <FormLabel>Water District</FormLabel>
                             <FormControl>
-                              <Input {...field} data-testid="input-water-district" />
+                              <Input {...field} value={field.value ?? ""} data-testid="input-water-district" />
                             </FormControl>
                           </FormItem>
                         )}
@@ -930,7 +930,7 @@ export default function IntakeForm() {
                           <FormItem>
                             <FormLabel>Sewer District</FormLabel>
                             <FormControl>
-                              <Input {...field} data-testid="input-sewer-district" />
+                              <Input {...field} value={field.value ?? ""} data-testid="input-sewer-district" />
                             </FormControl>
                           </FormItem>
                         )}
@@ -953,7 +953,7 @@ export default function IntakeForm() {
                             <FormLabel>Project Details</FormLabel>
                             <FormControl>
                               <Textarea 
-                                {...field} 
+                                {...field} value={field.value ?? ""} 
                                 placeholder="Enter detailed information about the project..."
                                 rows={5}
                                 data-testid="input-project-details" 
@@ -1017,7 +1017,7 @@ export default function IntakeForm() {
                             <FormItem>
                               <FormLabel>Is any variance from subdivision regulations required?</FormLabel>
                               <FormControl>
-                                <Textarea {...field} data-testid="input-variance" />
+                                <Textarea {...field} value={field.value ?? ""} data-testid="input-variance" />
                               </FormControl>
                             </FormItem>
                           )}
@@ -1043,7 +1043,7 @@ export default function IntakeForm() {
                             <FormItem>
                               <FormLabel>If yes, what amount?</FormLabel>
                               <FormControl>
-                                <Input {...field} data-testid="input-open-space-amount" />
+                                <Input {...field} value={field.value ?? ""} data-testid="input-open-space-amount" />
                               </FormControl>
                             </FormItem>
                           )}
@@ -1057,7 +1057,7 @@ export default function IntakeForm() {
                             <FormItem>
                               <FormLabel>Is this a standard or average density subdivision?</FormLabel>
                               <FormControl>
-                                <Input {...field} data-testid="input-subdivision-type" />
+                                <Input {...field} value={field.value ?? ""} data-testid="input-subdivision-type" />
                               </FormControl>
                             </FormItem>
                           )}
@@ -1078,7 +1078,7 @@ export default function IntakeForm() {
                           <FormItem>
                             <FormLabel>Total size of building(s) in square feet</FormLabel>
                             <FormControl>
-                              <Input {...field} data-testid="input-building-size" />
+                              <Input {...field} value={field.value ?? ""} data-testid="input-building-size" />
                             </FormControl>
                           </FormItem>
                         )}
@@ -1090,7 +1090,7 @@ export default function IntakeForm() {
                           <FormItem>
                             <FormLabel>Proposed addition</FormLabel>
                             <FormControl>
-                              <Input {...field} data-testid="input-proposed-addition" />
+                              <Input {...field} value={field.value ?? ""} data-testid="input-proposed-addition" />
                             </FormControl>
                           </FormItem>
                         )}
@@ -1102,7 +1102,7 @@ export default function IntakeForm() {
                           <FormItem>
                             <FormLabel>Number of dwelling units</FormLabel>
                             <FormControl>
-                              <Input {...field} data-testid="input-dwelling-units" />
+                              <Input {...field} value={field.value ?? ""} data-testid="input-dwelling-units" />
                             </FormControl>
                           </FormItem>
                         )}
@@ -1121,7 +1121,7 @@ export default function IntakeForm() {
                         <FormItem>
                           <FormLabel>List special permit use and proposed property use</FormLabel>
                           <FormControl>
-                            <Textarea {...field} rows={4} data-testid="input-special-permit" />
+                            <Textarea {...field} value={field.value ?? ""} rows={4} data-testid="input-special-permit" />
                           </FormControl>
                         </FormItem>
                       )}
@@ -1157,7 +1157,7 @@ export default function IntakeForm() {
                                 <FormItem>
                                   <FormLabel>If yes, indicate amount and show gross and net area</FormLabel>
                                   <FormControl>
-                                    <Textarea {...field} data-testid="input-slopes-details" />
+                                    <Textarea {...field} value={field.value ?? ""} data-testid="input-slopes-details" />
                                   </FormControl>
                                 </FormItem>
                               )}
@@ -1188,7 +1188,7 @@ export default function IntakeForm() {
                                 <FormItem>
                                   <FormLabel>If yes, provide names</FormLabel>
                                   <FormControl>
-                                    <Input {...field} data-testid="input-streams-names" />
+                                    <Input {...field} value={field.value ?? ""} data-testid="input-streams-names" />
                                   </FormControl>
                                 </FormItem>
                               )}
@@ -1219,7 +1219,7 @@ export default function IntakeForm() {
                                 <FormItem>
                                   <FormLabel>If yes, provide names and type</FormLabel>
                                   <FormControl>
-                                    <Textarea {...field} data-testid="input-wetlands-details" />
+                                    <Textarea {...field} value={field.value ?? ""} data-testid="input-wetlands-details" />
                                   </FormControl>
                                 </FormItem>
                               )}
@@ -1257,7 +1257,7 @@ export default function IntakeForm() {
                             <FormItem>
                               <FormLabel>If yes, provide narrative including case number, name, date, and board</FormLabel>
                               <FormControl>
-                                <Textarea {...field} rows={4} data-testid="input-history-narrative" />
+                                <Textarea {...field} value={field.value ?? ""} rows={4} data-testid="input-history-narrative" />
                               </FormControl>
                             </FormItem>
                           )}
@@ -1270,7 +1270,7 @@ export default function IntakeForm() {
                           <FormItem>
                             <FormLabel>List tax map section, block, and lot numbers for all other abutting properties in same ownership</FormLabel>
                             <FormControl>
-                              <Textarea {...field} rows={3} data-testid="input-abutting-properties" />
+                              <Textarea {...field} value={field.value ?? ""} rows={3} data-testid="input-abutting-properties" />
                             </FormControl>
                           </FormItem>
                         )}
@@ -1324,7 +1324,7 @@ export default function IntakeForm() {
                           <FormItem>
                             <FormLabel>Adjacent Municipality</FormLabel>
                             <FormControl>
-                              <Input {...field} data-testid="input-adjacent-municipality" />
+                              <Input {...field} value={field.value ?? ""} data-testid="input-adjacent-municipality" />
                             </FormControl>
                           </FormItem>
                         )}
@@ -1391,7 +1391,7 @@ export default function IntakeForm() {
                             <FormItem>
                               <FormLabel>Number of Lots</FormLabel>
                               <FormControl>
-                                <Input {...field} className="max-w-xs" data-testid="input-number-lots" />
+                                <Input {...field} value={field.value ?? ""} className="max-w-xs" data-testid="input-number-lots" />
                               </FormControl>
                             </FormItem>
                           )}

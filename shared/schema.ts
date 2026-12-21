@@ -1679,6 +1679,9 @@ export const insertDocumentRequestSchema = createInsertSchema(documentRequests).
 export const insertAuditLogSchema = createInsertSchema(auditLogs).omit({ createdAt: true });
 export const insertAccountAuditLogSchema = createInsertSchema(accountAuditLogs).omit({ createdAt: true });
 export const insertIntakeApplicationSchema = createInsertSchema(intakeApplications).omit({ createdAt: true, updatedAt: true }).extend({
+  proximityFeatures: z.array(z.string()).nullish(),
+  referralAgencies: z.array(z.string()).nullish(),
+  boardsApprovals: z.record(z.boolean()).nullish(),
   submittedAt: dateCoercion,
   convertedAt: dateCoercion,
 });
