@@ -1,3 +1,4 @@
+import { formatAddress, matchesAddress } from "@shared/format-address";
 import { useAuth } from "@/hooks/useAuth";
 import { projectFolderPreferencesKey, type ProjectFolderPreferences } from "@shared/project-folder-defaults";
 import { RecordWorkspace } from "@/components/record-workspace";
@@ -477,7 +478,7 @@ export default function Projects() {
     .flatMap(p => [p, ...(childrenByParent.get(p.id) ?? [])])
     .filter((project) => {
     const matchesSearch =
-      [project.address, project.city, project.zip, parentOf(project)?.name].join(" ").toLowerCase().includes(searchQuery.toLowerCase()) ||
+      matchesAddress(project, searchQuery) || parentOf(project)?.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
       project.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
       project.client?.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
       project.county?.toLowerCase().includes(searchQuery.toLowerCase());
@@ -566,7 +567,7 @@ export default function Projects() {
                           <option value="">Top-level project</option>
                           {projects?.filter(p => p.clientId === selectedClient && !p.parentProjectId &&
                             p.id !== editingProject?.id).map(p =>
-                            <option key={p.id} value={p.id}>{p.name} · {p.address || "#" + p.id}</option>)}
+                            <option key={p.id} value={p.id}>{p.name} · {formatAddress(p) || "#" + p.id}</option>)}
                         </select>
                       </FormControl>
                       <FormMessage />
@@ -933,16 +934,16 @@ export default function Projects() {
 
       {filteredProjects && filteredProjects.length > 0 ? (
         <RecordWorkspace key={`${searchQuery}:${statusFilter}`} records={filteredProjects} title={project => project.name} href={project => `/projects/${project.id}`}
-          columns={[{label:"Project",render:project=><div>{project.parentProjectId ? "↳ " : ""}{project.name}<small className="block text-muted-foreground">{project.address} {childrenByParent.has(project.id) && `· ${childrenByParent.get(project.id)?.length} sub-projects`}</small></div>},{label:"Client",render:project=>project.client?.name ?? "—"},{label:"Stage",render:project=><StatusBadge status={project.status} type="project" />},{label:"County",render:project=>project.county ?? "—"}]}
+          columns={[{label:"Project",render:project=><div>{project.parentProjectId ? "↳ " : ""}{project.name}<small className="block whitespace-normal break-words text-muted-foreground">{formatAddress(project) || "No address recorded"} {childrenByParent.has(project.id) && `· ${childrenByParent.get(project.id)?.length} sub-projects`}</small></div>},{label:"Client",render:project=>project.client?.name ?? "—"},{label:"Stage",render:project=><StatusBadge status={project.status} type="project" />},{label:"County",render:project=>project.county ?? "—"}]}
           details={project=><>
             {project.parentProjectId && parentOf(project) && <a className="underline" href={`/projects/${project.parentProjectId}`}>Parent · {parentOf(project)?.name}</a>}
             {childrenByParent.get(project.id)?.map(child =>
-              <a className="block underline" key={child.id} href={`/projects/${child.id}`}>{child.name} · {child.address}</a>)}
+              <a className="block underline" key={child.id} href={`/projects/${child.id}`}>{child.name} · {formatAddress(child)}</a>)}
             {!project.parentProjectId && <Button variant="outline" onClick={() => {
               handleOpenDialog();
               form.reset({ ...blankProject, clientId: project.clientId, parentProjectId: project.id });
             }}>Add sub-project</Button>}
-            <dl><dt>Address</dt><dd>{[project.address, project.city, project.state, project.zip].filter(Boolean).join(", ") || "—"}</dd><dt>Client</dt><dd>{project.client?.name ?? "—"}</dd><dt>Stage</dt><dd><StatusBadge status={project.status} type="project" /></dd><dt>Started</dt><dd>{project.startDate ? formatLocalDate(project.startDate) : "—"}</dd><dt>County</dt><dd>{project.county ?? "—"}</dd></dl>{project.description && <p className="text-sm text-muted-foreground">{project.description}</p>}<Button variant="outline" onClick={()=>handleOpenDialog(project)}>Edit project</Button></>}
+            <dl><dt>Address</dt><dd>{formatAddress(project) || "—"}</dd><dt>Client</dt><dd>{project.client?.name ?? "—"}</dd><dt>Stage</dt><dd><StatusBadge status={project.status} type="project" /></dd><dt>Started</dt><dd>{project.startDate ? formatLocalDate(project.startDate) : "—"}</dd><dt>County</dt><dd>{project.county ?? "—"}</dd></dl>{project.description && <p className="text-sm text-muted-foreground">{project.description}</p>}<Button variant="outline" onClick={()=>handleOpenDialog(project)}>Edit project</Button></>}
           actions={project=>                  <DropdownMenu>
                     <DropdownMenuTrigger asChild>
                       <Button size="icon" variant="ghost" data-testid={`button-project-menu-${project.id}`}>

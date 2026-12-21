@@ -1,3 +1,4 @@
+import { formatAddress, matchesAddress } from "@shared/format-address";
 import { RecordWorkspace } from "@/components/record-workspace";
 import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
@@ -63,7 +64,7 @@ export default function ClientProjects() {
   const filteredProjects = projects?.filter((project) => {
     const matchesSearch =
       project.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      project.address?.toLowerCase().includes(searchTerm.toLowerCase()) ||
+      matchesAddress(project, searchTerm) ||
       project.county?.toLowerCase().includes(searchTerm.toLowerCase());
     const matchesStatus = statusFilter === "all" || project.status === statusFilter;
     return matchesSearch && matchesStatus;
@@ -114,8 +115,8 @@ export default function ClientProjects() {
 
       {filteredProjects.length > 0 ? (
         <RecordWorkspace key={`${searchTerm}:${statusFilter}`} records={filteredProjects} title={project => project.name} href={project => `/projects/${project.id}`}
-          columns={[{label: "Project", render: project => project.name}, {label: "Stage", render: project => <StatusBadge status={project.status} type="project" />}, {label: "County", render: project => project.county ?? "—"}, {label: "Progress", render: project => project.tasks?.length ? `${getProgress(project)}%` : "—"}]}
-          details={project => <dl><dt>Address</dt><dd>{project.address ?? "—"}</dd><dt>County</dt><dd>{project.county ?? "—"}</dd><dt>Stage</dt><dd><StatusBadge status={project.status} type="project" /></dd><dt>Started</dt><dd>{project.startDate ? formatLocalDate(project.startDate) : "—"}</dd><dt>Progress</dt><dd>{project.tasks?.length ? `${getProgress(project)}% complete` : "No tasks yet"}</dd></dl>}
+          columns={[{label: "Project", render: project => <span>{project.name}<small className="block whitespace-normal break-words text-muted-foreground">{formatAddress(project)}</small></span>}, {label: "Stage", render: project => <StatusBadge status={project.status} type="project" />}, {label: "County", render: project => project.county ?? "—"}, {label: "Progress", render: project => project.tasks?.length ? `${getProgress(project)}%` : "—"}]}
+          details={project => <dl><dt>Address</dt><dd>{formatAddress(project) || "—"}</dd><dt>County</dt><dd>{project.county ?? "—"}</dd><dt>Stage</dt><dd><StatusBadge status={project.status} type="project" /></dd><dt>Started</dt><dd>{project.startDate ? formatLocalDate(project.startDate) : "—"}</dd><dt>Progress</dt><dd>{project.tasks?.length ? `${getProgress(project)}% complete` : "No tasks yet"}</dd></dl>}
           actions={project => <Button asChild size="icon" variant="ghost"><Link href={`/projects/${project.id}`} aria-label={`Open ${project.name}`} data-testid={`button-view-project-${project.id}`}><Eye className="h-4 w-4" /></Link></Button>}
         />
       ) : (

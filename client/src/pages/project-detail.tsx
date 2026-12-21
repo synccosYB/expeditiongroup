@@ -1,3 +1,4 @@
+import { formatAddress } from "@shared/format-address";
 import { useState, useEffect, useRef } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { useParams, Link, useLocation, useSearch } from "wouter";
@@ -141,7 +142,7 @@ function ProjectHierarchy({ project }: { project: Project }) {
               <span className="min-w-0 [overflow-wrap:anywhere]">
                 <span className="block font-medium">{row.name}</span>
                 <span className="block text-muted-foreground">
-                  {[row.address, row.city, row.state, row.zip].filter(Boolean).join(", ") || "No address recorded"}
+                  {formatAddress(row) || "No address recorded"}
                 </span>
               </span>
               <span className="shrink-0"><StatusBadge status={row.status} type="project" /></span>
@@ -2181,13 +2182,13 @@ export default function ProjectDetail() {
             </CardContent>
           </Card>
         )}
-        {project.address && (
+        {formatAddress(project) && (
           <Card>
             <CardContent className="flex items-center gap-3 py-4">
               <MapPin className="h-5 w-5 text-muted-foreground" />
-              <div>
+              <div className="min-w-0">
                 <p className="text-xs text-muted-foreground">Address</p>
-                <p className="text-sm font-medium truncate">{project.address}</p>
+                <p className="text-sm font-medium break-words">{formatAddress(project)}</p>
               </div>
             </CardContent>
           </Card>

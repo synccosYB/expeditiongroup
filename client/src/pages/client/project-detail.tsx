@@ -1,3 +1,4 @@
+import { formatAddress } from "@shared/format-address";
 import { useEffect, useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { Link, useParams } from "wouter";
@@ -321,10 +322,10 @@ export default function ClientProjectDetail() {
                 {project.client?.name}
               </p>
             </div>
-            {project.address && (
+            {formatAddress(project) && (
               <p className="text-muted-foreground mt-1 flex items-center gap-1">
                 <MapPin className="h-4 w-4" />
-                {project.address}
+                {formatAddress(project)}
               </p>
             )}
           </div>
@@ -371,13 +372,13 @@ export default function ClientProjectDetail() {
             </CardContent>
           </Card>
         )}
-        {project.address && (
+        {formatAddress(project) && (
           <Card>
             <CardContent className="flex items-center gap-3 py-4">
               <MapPin className="h-5 w-5 text-muted-foreground" />
               <div>
                 <p className="text-xs text-muted-foreground">Address</p>
-                <p className="text-sm font-medium truncate">{project.address}</p>
+                <p className="text-sm font-medium break-words">{formatAddress(project)}</p>
               </div>
             </CardContent>
           </Card>
@@ -893,13 +894,13 @@ export default function ClientProjectDetail() {
             )}
           </div>
 
-          {project.address && (
+          {formatAddress(project) && (
             <div className="mb-8 p-4 border rounded-md" data-testid="project-address-box">
               <div className="flex items-center gap-2 mb-2" data-testid="project-address-header">
                 <Building2 className="h-4 w-4 text-muted-foreground" />
                 <p className="text-sm font-medium">Project Address</p>
               </div>
-              <p className="text-sm">{project.address}</p>
+              <p className="text-sm">{formatAddress(project)}</p>
             </div>
           )}
 

@@ -213,6 +213,23 @@ function AuthenticatedLayout() {
 }
 
 function Router() {
+  return (
+    <Switch>
+      <Route path="/cookie-policy" component={CookiePolicy} />
+      <Route path="/privacy-policy" component={PrivacyPolicy} />
+      <Route path="/terms-of-service" component={TermsOfService} />
+      <Route path="/about-us" component={AboutUs} />
+      <Route path="/our-story" component={OurStory} />
+      <Route path="/for-general-contractors" component={ForGeneralContractors} />
+      <Route path="/for-property-developers" component={ForPropertyDevelopers} />
+      <Route path="/for-architects-engineers" component={ForArchitectsEngineers} />
+      <Route path="/for-construction-managers" component={ForConstructionManagers} />
+      <Route component={WorkspaceRouter} />
+    </Switch>
+  );
+}
+
+function WorkspaceRouter() {
   const { isAuthenticated, isLoading } = useAuth();
 
   if (isLoading) {
@@ -226,15 +243,6 @@ function Router() {
         <Route path="/forgot-password" component={ForgotPassword} />
         <Route path="/reset-password" component={ResetPassword} />
         <Route path="/dashboard" component={AuthPage} />
-        <Route path="/cookie-policy" component={CookiePolicy} />
-        <Route path="/privacy-policy" component={PrivacyPolicy} />
-        <Route path="/terms-of-service" component={TermsOfService} />
-        <Route path="/about-us" component={AboutUs} />
-        <Route path="/our-story" component={OurStory} />
-        <Route path="/for-general-contractors" component={ForGeneralContractors} />
-        <Route path="/for-property-developers" component={ForPropertyDevelopers} />
-        <Route path="/for-architects-engineers" component={ForArchitectsEngineers} />
-        <Route path="/for-construction-managers" component={ForConstructionManagers} />
         <Route component={Landing} />
       </Switch>
     );
