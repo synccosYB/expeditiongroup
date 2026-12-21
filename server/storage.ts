@@ -1532,6 +1532,7 @@ export class DatabaseStorage implements IStorage {
       .from(clients)
       .where(or(
         ilike(clients.name, searchPattern),
+        ilike(sql`concat_ws(' ', ${clients.address}, ${clients.city}, ${clients.state}, ${clients.zip})`, searchPattern.replace(/[,\s]+/g, " ")),
         ilike(clients.email, searchPattern),
         ilike(clients.phone, searchPattern),
         ilike(clients.company, searchPattern)
@@ -1544,6 +1545,7 @@ export class DatabaseStorage implements IStorage {
       .leftJoin(clients, eq(projects.clientId, clients.id))
       .where(or(
         ilike(projects.name, searchPattern),
+        ilike(sql`concat_ws(' ', ${projects.address}, ${projects.city}, ${projects.state}, ${projects.zip})`, searchPattern.replace(/[,\s]+/g, " ")),
         ilike(projects.address, searchPattern),
         ilike(projects.internalCode, searchPattern),
         ilike(projects.municipality, searchPattern)

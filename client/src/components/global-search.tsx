@@ -1,3 +1,4 @@
+import { formatAddress } from "@shared/format-address";
 import { useState, useRef, useEffect } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useLocation } from "wouter";
@@ -137,6 +138,7 @@ export function GlobalSearch() {
                         <User className="h-4 w-4 text-muted-foreground shrink-0" />
                         <div className="flex-1 min-w-0">
                           <div className="font-medium truncate">{client.name}</div>
+                          {formatAddress(client) && <div className="text-sm text-muted-foreground break-words">{formatAddress(client)}</div>}
                           {client.company && (
                             <div className="text-sm text-muted-foreground truncate">{client.company}</div>
                           )}
@@ -162,8 +164,8 @@ export function GlobalSearch() {
                         <Briefcase className="h-4 w-4 text-muted-foreground shrink-0" />
                         <div className="flex-1 min-w-0">
                           <div className="font-medium truncate">{project.name}</div>
-                          <div className="text-sm text-muted-foreground truncate">
-                            {project.address} {project.internalCode && `(${project.internalCode})`}
+                          <div className="text-sm text-muted-foreground break-words">
+                            {formatAddress(project)} {project.internalCode && `(${project.internalCode})`}
                           </div>
                         </div>
                         <Badge variant="outline" className="shrink-0">Job</Badge>

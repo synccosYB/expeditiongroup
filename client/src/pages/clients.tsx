@@ -1,3 +1,4 @@
+import { formatAddress, matchesAddress } from "@shared/format-address";
 import { RecordWorkspace } from "@/components/record-workspace";
 import { useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
@@ -338,6 +339,7 @@ export default function Clients() {
 
   const filteredClients = clients?.filter((client) =>
     client.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
+    matchesAddress(client, searchQuery) ||
     client.email?.toLowerCase().includes(searchQuery.toLowerCase()) ||
     client.county?.toLowerCase().includes(searchQuery.toLowerCase())
   );
@@ -663,8 +665,8 @@ export default function Clients() {
 
       {filteredClients && filteredClients.length > 0 ? (
         <RecordWorkspace key={searchQuery} records={filteredClients} title={client=>client.name} href={client=>`/clients/${client.id}`}
-          columns={[{label:"Client",render:client=>client.name},{label:"Email",render:client=>client.email ?? "—"},{label:"Phone",render:client=>client.phone ?? "—"},{label:"Status",render:client=><Badge variant="secondary">{client.status}</Badge>}]}
-          details={client=><><dl><dt>Email</dt><dd>{client.email ?? "—"}</dd><dt>Phone</dt><dd>{client.phone ?? "—"}</dd><dt>Address</dt><dd>{client.address ?? "—"}</dd><dt>County</dt><dd>{client.county ?? "—"}</dd></dl>{client.status !== "archived" && <Button variant="outline" onClick={()=>handleOpenDialog(client)}>Edit client</Button>}</>}
+          columns={[{label:"Client",render:client=><span>{client.name}<small className="block whitespace-normal break-words text-muted-foreground">{formatAddress(client)}</small></span>},{label:"Email",render:client=>client.email ?? "—"},{label:"Phone",render:client=>client.phone ?? "—"},{label:"Status",render:client=><Badge variant="secondary">{client.status}</Badge>}]}
+          details={client=><><dl><dt>Email</dt><dd>{client.email ?? "—"}</dd><dt>Phone</dt><dd>{client.phone ?? "—"}</dd><dt>Address</dt><dd>{formatAddress(client) || "—"}</dd><dt>County</dt><dd>{client.county ?? "—"}</dd></dl>{client.status !== "archived" && <Button variant="outline" onClick={()=>handleOpenDialog(client)}>Edit client</Button>}</>}
           actions={client=>                <DropdownMenu>
                   <DropdownMenuTrigger asChild>
                     <Button size="icon" variant="ghost" aria-label={`Actions for ${client.name}`} data-testid={`button-client-menu-${client.id}`}>

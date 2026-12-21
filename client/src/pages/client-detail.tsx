@@ -1,3 +1,4 @@
+import { formatAddress } from "@shared/format-address";
 import { useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { useParams, Link, useSearch } from "wouter";
@@ -319,10 +320,10 @@ export default function ClientDetail() {
                 </a>
               </div>
             )}
-            {client.address && (
+            {formatAddress(client) && (
               <div className="flex items-start gap-3">
                 <MapPin className="h-4 w-4 text-muted-foreground mt-0.5" />
-                <span className="text-sm" data-testid="text-client-address">{client.address}</span>
+                <span className="text-sm" data-testid="text-client-address">{formatAddress(client)}</span>
               </div>
             )}
             {client.county && (
@@ -384,8 +385,8 @@ export default function ClientDetail() {
                             <div className="flex items-start justify-between gap-4">
                               <div className="flex-1 min-w-0">
                                 <p className="font-medium truncate">{project.name}</p>
-                                <p className="text-sm text-muted-foreground truncate">
-                                  {project.address || "No address"}
+                                <p className="text-sm text-muted-foreground break-words">
+                                  {formatAddress(project) || "No address"}
                                 </p>
                                 {project.municipality && (
                                   <p className="text-xs text-muted-foreground mt-1">
@@ -425,8 +426,8 @@ export default function ClientDetail() {
                             <div className="flex items-start justify-between gap-4">
                               <div className="flex-1 min-w-0">
                                 <p className="font-medium truncate">{project.name}</p>
-                                <p className="text-sm text-muted-foreground truncate">
-                                  {project.address || "No address"}
+                                <p className="text-sm text-muted-foreground break-words">
+                                  {formatAddress(project) || "No address"}
                                 </p>
                               </div>
                               <StatusBadge status={project.status} type="project" />
