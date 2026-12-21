@@ -1,3 +1,4 @@
+import { matchesAddress } from "@shared/format-address";
 import { useState, useEffect } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "wouter";
@@ -325,6 +326,7 @@ export default function ClientTasks() {
 
   const filteredTasks = tasks?.filter((task) => {
     const matchesSearch =
+      (task.project && matchesAddress(task.project, searchTerm)) ||
       task.title.toLowerCase().includes(searchTerm.toLowerCase()) ||
       task.project?.name?.toLowerCase().includes(searchTerm.toLowerCase()) ||
       task.description?.toLowerCase().includes(searchTerm.toLowerCase());

@@ -1,3 +1,4 @@
+import { inArray } from "drizzle-orm";
 import { getLastLogins, getProjectFolderPreferences, saveProjectFolderPreference, FolderPreferenceError } from "./user-preferences";
 import { defaultFolderPreferenceSchema, folderNamesSchema, projectFolderPreferencesKey } from "@shared/project-folder-defaults";
 import { createImproveTextHandler } from "./ai-writing";
@@ -158,6 +159,31 @@ async function isRetainerDeposit(transactionId: number) {
     .innerJoin(payments, eq(payments.depositId, deposits.id))
     .where(and(eq(deposits.bankTransactionId, transactionId), isNotNull(payments.retainerRequestId))).limit(1);
   return Boolean(deposit);
+}
+
+function portalSummary(project: typeof projects.$inferSelect) {
+  const {id, name, address, city, state, zip, status, county, municipality} = project;
+  return {id, name, address, city, state, zip, status, county, municipality};
+}
+
+function customerTask<T extends {internalNotes?: string | null}>({internalNotes, ...task}: T) {
+  return task;
+}
+
+async function projectFamily(project: typeof projects.$inferSelect, customer: boolean, includeTasks: boolean) {
+  const parent = project.parentProjectId;
+  const rows = await db.select({
+    id: projects.id, name: projects.name, status: projects.status,
+    address: projects.address, city: projects.city, state: projects.state, zip: projects.zip,
+  }).from(projects).where(and(
+    eq(projects.clientId, project.clientId),
+    parent ? eq(projects.id, parent) : eq(projects.parentProjectId, project.id),
+    customer ? eq(projects.isVisibleToClient, true) : undefined
+  ));
+  const items = rows.length && !parent && includeTasks ? await db.select({
+    id: tasks.id, projectId: tasks.projectId, title: tasks.title, status: tasks.status
+  }).from(tasks).where(inArray(tasks.projectId, rows.map(row => row.id))) : [];
+  return rows.map(row => ({ ...row, tasks: items.filter(item => item.projectId === row.id) }));
 }
 
 export async function registerRoutes(
@@ -931,10 +957,10 @@ export async function registerRoutes(
       if (!project) {
         return res.status(404).json({ message: "Project not found" });
       }
-      if (user?.role !== "admin" && user?.role !== "super_admin" && user?.clientId !== project.clientId) {
+      if (user?.role !== "admin" && user?.role !== "super_admin") {
         return res.status(403).json({ message: "Forbidden" });
       }
-      res.json(project);
+      res.json({ ...project, family: await projectFamily(project, false, true) });
     } catch (error) {
       console.error("Error fetching project:", error);
       res.status(500).json({ message: "Failed to fetch project" });
@@ -1549,6 +1575,29 @@ export async function registerRoutes(
     }
   });
 
+  app.use("/api/client", isAuthenticated, async (req: any, res, next) => {
+    try {
+      const user = await storage.getUser(req.session.userId!);
+      if (user?.role !== "client" || !user.clientId) return res.sendStatus(403);
+      const path = req.path.toLowerCase().replace(/\/+$/, "");
+      if (path === "/portal-settings") return next();
+      const flags = await storage.getClientPortalSettings(user.clientId);
+      const area = path.split("/")[1];
+      const needsProjects = ["projects","tasks","todos","time-entries","reminders","associates","document-requests"].includes(area);
+      const disabled = !flags || (needsProjects && !flags.showProjects)
+        || (["tasks","todos","reminders"].includes(area) && !flags.showMilestones)
+        || (["time-entries","activity"].includes(area) && !flags.showTimeline)
+        || (path.endsWith("/notes") && !flags.showMessages)
+        || ((area === "document-requests" || /\/(documents|folders)(\/|$)/.test(path)) && !flags.showDocuments);
+      if (disabled) {
+        if (req.method === "GET" && (!path.slice(1).includes("/") || path === "/projects/by-status")) return res.json([]);
+        return res.status(403).json({message: "Portal feature disabled"});
+      }
+      res.locals.portal = flags;
+      next();
+    } catch (error) { next(error); }
+  });
+
   app.get("/api/client/portal-settings", isAuthenticated, async (req: any, res) => {
     try {
       const user = await storage.getUser(req.session.userId!);
@@ -1580,12 +1629,12 @@ export async function registerRoutes(
       const visibleProjects = allProjects.filter(p => p.isVisibleToClient);
       
       const projectsWithRelations = await Promise.all(
-        visibleProjects.map(async (project) => {
-          const fullProject = await storage.getProject(project.id);
+        visibleProjects.map(async ({client, internalCode, assignedAdminId, ...project}) => {
+          const entries = settings.showMilestones ? await storage.getTasksByProjectId(project.id) : [];
           return {
             ...project,
-            tasks: fullProject?.tasks || [],
-            notes: fullProject?.notes || [],
+            parentProjectId: visibleProjects.some(p => p.id === project.parentProjectId) ? project.parentProjectId : null,
+            tasks: entries.map(customerTask),
           };
         })
       );
@@ -1638,7 +1687,18 @@ export async function registerRoutes(
       if (!project || project.clientId !== user.clientId || !project.isVisibleToClient) {
         return res.status(404).json({ message: "Project not found" });
       }
-      res.json(project);
+      const flags = res.locals.portal;
+      const { client, notes, tasks, timeLogs, timeEntries, internalCode, assignedAdminId, ...fields } = project;
+      const family = await projectFamily(project, true, flags.showMilestones);
+      res.json({
+        ...fields, family,
+        parentProjectId: project.parentProjectId && family.length ? project.parentProjectId : null,
+        client: client && { name: client.name, company: client.company, billingAddress: client.billingAddress, email: client.email, phone: client.phone },
+        tasks: flags.showMilestones ? tasks.map(customerTask) : [],
+        notes: flags.showMessages ? notes.filter(n => n.isVisibleToClient).map(({user,...note}) => ({
+          ...note, user: user && {firstName:user.firstName}
+        })) : [],
+      });
     } catch (error) {
       console.error("Error fetching client project:", error);
       res.status(500).json({ message: "Failed to fetch project" });
@@ -2728,11 +2788,11 @@ export async function registerRoutes(
         return res.status(403).json({ message: "No client access" });
       }
       const project = await storage.getProject(parseInt(req.params.id));
-      if (!project || project.clientId !== user.clientId) {
+      if (!project || project.clientId !== user.clientId || !project.isVisibleToClient) {
         return res.status(404).json({ message: "Project not found" });
       }
       const parsed = insertNoteSchema.parse({
-        ...req.body,
+        content: req.body.content, isVisibleToClient: true,
         projectId: parseInt(req.params.id),
         userId: req.session.userId!,
       });
@@ -2762,10 +2822,10 @@ export async function registerRoutes(
       if (!project || project.clientId !== user.clientId || !project.isVisibleToClient) {
         return res.status(404).json({ message: "Project not found" });
       }
-      const hasVisibleNotes = (project.notes || []).some(
+      const hasVisibleNotes = res.locals.portal.showMessages && (project.notes || []).some(
         (n: any) => n.isVisibleToClient && n.content && n.content.trim(),
       );
-      const hasTasks = (project.tasks || []).length > 0;
+      const hasTasks = res.locals.portal.showMilestones && (project.tasks || []).length > 0;
       res.json({ hasNotes: hasVisibleNotes || hasTasks });
     } catch (error) {
       console.error("Client AI note-availability error:", error);
@@ -2823,7 +2883,7 @@ export async function registerRoutes(
           .join("\n"),
       });
 
-      for (const note of project.notes || []) {
+      for (const note of res.locals.portal.showMessages && project.notes || []) {
         if (!note.isVisibleToClient) continue;
         if (!note.content || !note.content.trim()) continue;
         entries.push({
@@ -2833,7 +2893,7 @@ export async function registerRoutes(
         });
       }
 
-      for (const task of project.tasks || []) {
+      for (const task of res.locals.portal.showMilestones && project.tasks || []) {
         const parts: string[] = [
           `Task: ${task.title}`,
           `Status: ${task.status}`,
@@ -3255,7 +3315,7 @@ export async function registerRoutes(
       const visibleRequests = [];
       for (const req of requests) {
         const project = await storage.getProject(req.projectId);
-        if (project?.isVisibleToClient) {
+        if (project?.isVisibleToClient && project.clientId === user.clientId) {
           visibleRequests.push(req);
         }
       }
@@ -3392,9 +3452,10 @@ export async function registerRoutes(
       const projects = await storage.getProjectsByClientId(user.clientId);
       const allTasks: any[] = [];
       for (const project of projects) {
+        if (!project.isVisibleToClient) continue;
         const tasks = await storage.getTasksByProjectId(project.id);
         const clientTasks = tasks.filter(t => t.requiresClientUpload && t.status !== "done");
-        clientTasks.forEach(t => allTasks.push({ ...t, project }));
+        clientTasks.forEach(t => allTasks.push({ ...customerTask(t), project: portalSummary(project) }));
       }
       res.json(allTasks);
     } catch (error) {
@@ -3417,7 +3478,7 @@ export async function registerRoutes(
       const visibleProjectIds = visibleProjects.map(p => p.id);
       
       let allTasks: any[] = [];
-      for (const projectId of visibleProjectIds) {
+      for (const projectId of (res.locals.portal.showProjects && res.locals.portal.showMilestones ? visibleProjectIds : [])) {
         const tasks = await storage.getTasksByProjectId(projectId);
         allTasks = allTasks.concat(tasks);
       }
@@ -3441,8 +3502,8 @@ export async function registerRoutes(
       const totalOutstanding = outstanding.reduce((sum, balance) => sum + balance.balanceCents, 0) / 100;
 
       res.json({
-        totalProjects: visibleProjects.length,
-        activeProjects,
+        totalProjects: settings?.showProjects ? visibleProjects.length : 0,
+        activeProjects: settings?.showProjects ? activeProjects : 0,
         pendingTasks,
         completedTasks,
         totalInvoices: visibleInvoices.length,
@@ -3469,7 +3530,7 @@ export async function registerRoutes(
       for (const project of projects) {
         if (project.isVisibleToClient) {
           const tasks = await storage.getTasksByProjectId(project.id);
-          tasks.forEach(t => allTasks.push({ ...t, project }));
+          tasks.forEach(t => allTasks.push({ ...customerTask(t), project: portalSummary(project) }));
         }
       }
       
@@ -3500,7 +3561,7 @@ export async function registerRoutes(
             const reminders = await storage.getTaskReminders(task.id);
             reminders.forEach((r: any) => allReminders.push({ 
               ...r, 
-              task: { ...task, project } 
+              task: { ...customerTask(task), project: portalSummary(project) } 
             }));
           }
         }
@@ -3533,8 +3594,8 @@ export async function registerRoutes(
             const task = await storage.getTask(entry.taskId);
             allEntries.push({ 
               ...entry, 
-              project,
-              task 
+              project: portalSummary(project),
+              task: task && res.locals.portal.showMilestones ? customerTask(task) : null
             });
           }
         }
@@ -3569,7 +3630,7 @@ export async function registerRoutes(
             if (!associateProjects[pa.associateId]) {
               associateProjects[pa.associateId] = [];
             }
-            associateProjects[pa.associateId].push(project);
+            associateProjects[pa.associateId].push(portalSummary(project));
           }
         }
       }

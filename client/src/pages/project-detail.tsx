@@ -1,3 +1,4 @@
+import { ProjectHierarchy, AddressTasks, familyTasks, type RelatedProject } from "@/components/project-family";
 import { formatAddress } from "@shared/format-address";
 import { useState, useEffect, useRef } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
@@ -118,43 +119,8 @@ type TaskWithRelations = Task & {
   relatedAssociate?: Associate;
 };
 
-function ProjectHierarchy({ project }: { project: Project }) {
-  const { data, isError, refetch } = useQuery<Project[]>({
-    queryKey: ["/api/projects"],
-    staleTime: 0,
-    refetchOnMount: "always",
-  });
-  const parentId = project.parentProjectId;
-  const related = data?.filter(row => parentId ? row.id === parentId : row.parentProjectId === project.id);
-  if (!isError && !related?.length) return null;
-  return (
-    <section aria-label="Project hierarchy" className="min-w-0 rounded-lg border bg-card">
-      <h2 className="px-4 py-2 text-sm font-semibold">
-        {parentId ? "Parent project" : "Sub-Projects"}{!parentId && related ? " (" + related.length + ")" : ""}
-      </h2>
-      {isError ? (
-        <button className="px-4 pb-3 text-sm underline" onClick={() => refetch()}>Couldn’t load related projects. Retry</button>
-      ) : (
-        <div className="max-h-64 overflow-y-auto">
-          {related?.map(row => (
-            <Link key={row.id} href={`/projects/${row.id}`}
-              className="flex items-center justify-between gap-3 border-t px-4 py-2 text-sm hover:bg-muted focus-visible:bg-muted">
-              <span className="min-w-0 [overflow-wrap:anywhere]">
-                <span className="block font-medium">{row.name}</span>
-                <span className="block text-muted-foreground">
-                  {formatAddress(row) || "No address recorded"}
-                </span>
-              </span>
-              <span className="shrink-0"><StatusBadge status={row.status} type="project" /></span>
-            </Link>
-          ))}
-        </div>
-      )}
-    </section>
-  );
-}
-
 type ProjectWithRelations = Project & {
+  family?: RelatedProject[];
   client: Client;
   tasks: TaskWithRelations[];
   notes: (Note & { user: User })[];
@@ -2209,7 +2175,7 @@ export default function ProjectDetail() {
         <TabsList className="w-full sm:w-auto flex-nowrap">
           <TabsTrigger value="tasks" className="gap-1.5 text-xs sm:text-sm whitespace-nowrap" data-testid="tab-tasks">
             <ClipboardList className="h-4 w-4 hidden sm:block" />
-            Tasks ({project.tasks?.length || 0})
+            Tasks ({(project.tasks?.length || 0) + familyTasks(project).length})
           </TabsTrigger>
           <TabsTrigger value="documents" className="gap-1.5 text-xs sm:text-sm whitespace-nowrap" data-testid="tab-documents">
             <FileText className="h-4 w-4 hidden sm:block" />
@@ -2567,6 +2533,7 @@ export default function ProjectDetail() {
             </div>
           )}
 
+          <AddressTasks project={project} />
           {activeTasks.length > 0 ? (
             <div className="space-y-4">
               {activeTasks.map((task) => (
@@ -2611,12 +2578,12 @@ export default function ProjectDetail() {
                 />
               ))}
             </div>
-          ) : (
+          ) : familyTasks(project).length && !archivedTasks.length ? null : (
             <Card>
               <CardContent className="p-0">
                 <EmptyState
                   icon={ClipboardList}
-                  title="No open tasks"
+                  title={familyTasks(project).length ? "No open tasks directly on the parent" : "No open tasks"}
                   description={archivedTasks.length > 0 ? "All tasks are completed. View archived tasks below." : "Add tasks to track work on this project"}
                   actionLabel="Add Task"
                   onAction={() => handleOpenTaskDialog()}
