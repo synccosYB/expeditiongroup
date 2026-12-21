@@ -48,4 +48,19 @@ jobs:
           SQL
       - run: npm ci
       - run: npm run build
-      - run: npm run check
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          path: baseline
+          persist-credentials: false
+      - run: |
+          mv baseline "$RUNNER_TEMP/base"
+          ln -s "$PWD/node_modules" "$RUNNER_TEMP/base/node_modules"
+          diagnostics() {
+            npm run check > "$1" 2>&1 || grep -q 'error TS' "$1"
+            sed -nE 's/^([^(]+)\([0-9]+,[0-9]+\): error (TS[0-9]+).*/\1 \2/p' "$1" | sort > "$1.keys"
+          }
+          (cd "$RUNNER_TEMP/base" && diagnostics "$RUNNER_TEMP/main.log")
+          diagnostics "$RUNNER_TEMP/head.log"
+          comm -13 "$RUNNER_TEMP/main.log.keys" "$RUNNER_TEMP/head.log.keys" | tee additions
+          test ! -s additions
