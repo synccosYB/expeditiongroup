@@ -1,4 +1,4 @@
-import { overlapIds, timeProjectLabel, clockSummary, durationText, minutesFromHours } from "@shared/work-duration";
+import { latestWorkFirst, overlapIds, timeProjectLabel, clockSummary, durationText, minutesFromHours } from "@shared/work-duration";
 import { useWorkspacePage, WorkspacePagination } from "@/components/workspace-pagination";
 import { useState, useEffect } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
@@ -41,7 +41,6 @@ type TimeEntryWithRelations = TimeEntry & { project: Project; task: Task };
 type UnifiedTimeLog = {
   id: string;
   originalId: number;
-  invoiceId: number | null;
   source: "legacy" | "entry";
   userId: string;
   userName: string;
@@ -171,7 +170,7 @@ export default function TimeLogs() {
       const { invoiceNumber } = await nextNumberRes.json();
       
       const hourlyRate = project.client.hourlyRate || "75";
-      const hours = minutesFromHours(log.totalHours) / 60;
+      const hours = log.totalHours;
       const amount = (hours * parseFloat(hourlyRate)).toFixed(2);
       const dateStr = formatLocalDate(log.date);
       
@@ -213,7 +212,6 @@ export default function TimeLogs() {
       toast({ title: "This time log is not billable", variant: "destructive" });
       return;
     }
-    if (conflicts.has(log.id) && !window.confirm("This time overlaps another entry for the same person. Have you reviewed the overlap and want to draft the full duration for " + log.projectName + "?")) return;
     setGeneratingInvoiceFor(log.id);
     generateInvoiceMutation.mutate(log);
   };
@@ -222,7 +220,6 @@ export default function TimeLogs() {
     ...(timeLogs?.map((log) => ({
       id: `log-${log.id}`,
       originalId: log.id,
-      invoiceId: log.invoiceId,
       source: "legacy" as const,
       userId: log.userId,
       userName: userName(log.userId),
@@ -240,7 +237,6 @@ export default function TimeLogs() {
     ...(timeEntries?.map((entry) => ({
       id: `entry-${entry.id}`,
       originalId: entry.id,
-      invoiceId: entry.invoiceId,
       source: "entry" as const,
       userId: entry.userId,
       userName: userName(entry.userId),
@@ -255,11 +251,7 @@ export default function TimeLogs() {
       isBillable: entry.isBillable ?? true,
       notes: entry.notes,
     })) || []),
-  ].sort((a, b) => {
-    const dateDiff = (parseLocalDateFromISO(b.date)?.getTime() || 0) - (parseLocalDateFromISO(a.date)?.getTime() || 0);
-    if (dateDiff !== 0) return dateDiff;
-    return (a.startTime || "").localeCompare(b.startTime || "");
-  });
+  ].sort(latestWorkFirst);
 
   // Include all staff, plus any account actually attached to an existing record.
   // Options are independent of the date/type/search filters so zero-hour periods remain selectable.
@@ -283,7 +275,7 @@ export default function TimeLogs() {
         <div className="flex items-center justify-between gap-4">
           <div>
             <h1 className="text-3xl font-semibold text-foreground">Time Logs</h1>
-            <p className="text-muted-foreground mt-1">Track time spent on projects</p>
+            <p className="text-muted-foreground mt-1">Project and task time · Latest first</p>
           </div>
         </div>
         <ListSkeleton rows={5} />
@@ -296,16 +288,16 @@ export default function TimeLogs() {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h1 className="text-3xl font-semibold text-foreground">Time Logs</h1>
-          <p className="text-muted-foreground mt-1">Track time spent on projects</p>
+          <p className="text-muted-foreground mt-1">Project and task time · Latest first</p>
         </div>
         <Card className="sm:min-w-48">
           <CardContent className="py-3 flex items-center gap-3">
             <Clock className="h-5 w-5 text-primary" />
             <div>
-              <p className="text-xs text-muted-foreground">Logged time</p>
+              <p className="text-xs text-muted-foreground">Logged time · {userFilter === "all" ? "All users" : userName(userFilter.slice(5))} · {dateFrom || dateTo ? "Filtered dates" : "All dates"}</p>
               <p className="text-lg font-semibold">{durationText(totalMinutes)}</p>
               <p className="text-xs">Clock time per person, combined: {durationText(clock.covered)}</p>
-              {clock.overlap > 0 && <p className="text-xs text-amber-700">{durationText(clock.overlap)} overlapping time</p>}
+              {clock.overlap > 0 && <p className="text-xs text-amber-700">{durationText(clock.overlap)} of same-person overlap in this selection</p>}
               {clock.excluded > 0 && <p className="text-xs">{clock.excluded} without a usable time range</p>}
             </div>
           </CardContent>
@@ -395,7 +387,7 @@ export default function TimeLogs() {
                     <div className="flex items-center gap-2 flex-wrap">
                       <p className="text-sm font-medium">{log.description}</p>
                       <Badge variant="outline">{log.source === "legacy" ? "Project time" : "Task time"}</Badge>
-                      {conflicts.has(log.id) && <Badge variant="outline" className="text-amber-700">Overlap · review before billing</Badge>}
+                      {conflicts.has(log.id) && <Badge variant="outline" className="text-amber-700">Overlaps another entry</Badge>}
                       {log.isBillable && (
                         <Badge variant="outline" className="text-xs">
                           <CheckCircle className="h-3 w-3 mr-1" />
@@ -431,7 +423,7 @@ export default function TimeLogs() {
                         ? billedTimeLogIds.has(log.originalId)
                         : billedTimeEntryIds.has(log.originalId);
                       
-                      if (isAlreadyBilled || (log.invoiceId != null && !invoices?.some(inv => inv.id === log.invoiceId && inv.status === "cancelled"))) {
+                      if (isAlreadyBilled) {
                         return (
                           <Badge variant="outline" className="text-xs text-muted-foreground">
                             Billed
@@ -444,7 +436,7 @@ export default function TimeLogs() {
                           variant="ghost"
                           size="icon"
                           onClick={() => handleGenerateInvoice(log)}
-                          disabled={!invoices || !projects || generatingInvoiceFor !== null}
+                          disabled={generatingInvoiceFor === log.id}
                           data-testid={`button-generate-invoice-${log.id}`}
                           title="Generate Invoice"
                         >

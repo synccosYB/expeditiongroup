@@ -1471,7 +1471,13 @@ export class DatabaseStorage implements IStorage {
         count: count(),
         total: sql<number>`COALESCE(SUM(CAST(${invoices.total} AS DOUBLE PRECISION)), 0)`,
       }).from(invoices).groupBy(invoices.status),
-      this.getUnbilledTimeEntries(),
+      db.select({
+        total: sql<number>`COALESCE(SUM(${timeEntries.totalMinutes}), 0)`,
+      }).from(timeEntries).where(sql`${timeEntries.id} NOT IN (
+        SELECT ${invoiceItems.timeEntryId} FROM ${invoiceItems}
+        INNER JOIN ${invoices} ON ${invoices.id} = ${invoiceItems.invoiceId}
+        WHERE ${invoiceItems.timeEntryId} IS NOT NULL AND ${invoices.status} != 'cancelled'
+      )`),
     ]);
 
     const totalMinutesFromEntries = Number(timeEntriesAgg[0]?.total ?? 0);
@@ -1493,7 +1499,7 @@ export class DatabaseStorage implements IStorage {
       if (row.status === "paid") paidCount += c;
     }
 
-    const unbilledHours = Math.round((unbilledMinutesRow.reduce((sum, row) => sum + row.totalMinutes, 0) / 60) * 10) / 10;
+    const unbilledHours = Math.round((Number(unbilledMinutesRow[0]?.total ?? 0) / 60) * 10) / 10;
 
     return {
       stats: {
@@ -1792,39 +1798,98 @@ export class DatabaseStorage implements IStorage {
       }
     }
     
-    const unbilled = await this.getUnbilledTimeEntries();
-    const totalUnbilled = unbilled.reduce((sum, row) => sum + Math.round(row.estimatedAmount * 100), 0) / 100;
+    // Calculate unbilled time entries
+    const billedTimeEntryIds = await db
+      .select({ timeEntryId: invoiceItems.timeEntryId })
+      .from(invoiceItems)
+      .innerJoin(invoices, eq(invoiceItems.invoiceId, invoices.id))
+      .where(and(
+        ne(invoices.status, 'cancelled'),
+        sql`${invoiceItems.timeEntryId} IS NOT NULL`
+      ));
+    
+    const billedIds = billedTimeEntryIds.map(b => b.timeEntryId).filter(id => id !== null) as number[];
+    
+    let unbilledEntries;
+    if (billedIds.length > 0) {
+      unbilledEntries = await db
+        .select({ totalMinutes: timeEntries.totalMinutes, projectId: timeEntries.projectId })
+        .from(timeEntries)
+        .innerJoin(projects, eq(timeEntries.projectId, projects.id))
+        .innerJoin(clients, eq(projects.clientId, clients.id))
+        .where(and(
+          eq(timeEntries.isBillable, true),
+          sql`${timeEntries.id} NOT IN (${sql.raw(billedIds.join(','))})`
+        ));
+    } else {
+      unbilledEntries = await db
+        .select({ totalMinutes: timeEntries.totalMinutes, projectId: timeEntries.projectId })
+        .from(timeEntries)
+        .where(eq(timeEntries.isBillable, true));
+    }
+    
+    // Estimate unbilled at default rate of $75/hour
+    const defaultHourlyRate = 75;
+    let totalUnbilled = 0;
+    for (const entry of unbilledEntries) {
+      const hours = (entry.totalMinutes || 0) / 60;
+      totalUnbilled += hours * defaultHourlyRate;
+    }
+    
     return { totalInvoiced, totalPaid, totalUnpaid, totalUnbilled };
   }
 
   async getUnbilledTimeEntries(): Promise<{ projectId: number; projectName: string; clientName: string; totalMinutes: number; estimatedAmount: number }[]> {
-    // Both sources share one eligibility rule. Keep source IDs separate even when numbers match.
-    const result = await db.execute(sql`
-      WITH work AS (
-        SELECT project_id, invoice_id, id AS entry_id, NULL::integer AS log_id, total_minutes AS minutes
-        FROM time_entries WHERE is_billable IS TRUE
-        UNION ALL
-        SELECT project_id, invoice_id, NULL::integer, id, round(total_hours::numeric * 60)
-        FROM time_logs WHERE trim(total_hours) ~ '^[0-9]+([.][0-9]+)?$'
-      )
-      SELECT p.id AS "projectId", coalesce(case when lower(trim(p.name)) <> 'unknown project' then nullif(trim(p.name), '') end, nullif(trim(p.address), ''), 'Project #' || p.id) AS "projectName",
-             c.name AS "clientName", sum(w.minutes) AS "totalMinutes",
-             sum(round(w.minutes * (case when trim(c.hourly_rate) ~ '^[0-9]+([.][0-9]+)?$' then trim(c.hourly_rate)::numeric else 75 end) / 60, 2)) AS "estimatedAmount"
-      FROM work w JOIN projects p ON p.id = w.project_id JOIN clients c ON c.id = p.client_id
-      WHERE NOT EXISTS (SELECT 1 FROM invoices i WHERE i.id = w.invoice_id AND i.status <> 'cancelled')
-        AND NOT EXISTS (
-          SELECT 1 FROM invoice_items it JOIN invoices i ON i.id = it.invoice_id
-          WHERE i.status <> 'cancelled' AND it.time_entry_id = w.entry_id
-        )
-        AND NOT EXISTS (
-          SELECT 1 FROM invoice_items it JOIN invoices i ON i.id = it.invoice_id
-          WHERE i.status <> 'cancelled' AND it.time_log_id = w.log_id
-        )
-      GROUP BY p.id, c.id
-    `);
-    return result.rows.map(row => ({
-      projectId: Number(row.projectId), projectName: String(row.projectName), clientName: String(row.clientName),
-      totalMinutes: Number(row.totalMinutes), estimatedAmount: Number(row.estimatedAmount),
+    const billedTimeEntryIds = await db
+      .select({ timeEntryId: invoiceItems.timeEntryId })
+      .from(invoiceItems)
+      .innerJoin(invoices, eq(invoiceItems.invoiceId, invoices.id))
+      .where(and(
+        ne(invoices.status, 'cancelled'),
+        sql`${invoiceItems.timeEntryId} IS NOT NULL`
+      ));
+    
+    const billedIds = billedTimeEntryIds.map(b => b.timeEntryId).filter(id => id !== null) as number[];
+    
+    let unbilledQuery;
+    if (billedIds.length > 0) {
+      unbilledQuery = await db
+        .select({
+          projectId: projects.id,
+          projectName: projects.name,
+          clientName: clients.name,
+          totalMinutes: sql<number>`SUM(${timeEntries.totalMinutes})`.as('total_minutes'),
+        })
+        .from(timeEntries)
+        .innerJoin(projects, eq(timeEntries.projectId, projects.id))
+        .innerJoin(clients, eq(projects.clientId, clients.id))
+        .where(and(
+          eq(timeEntries.isBillable, true),
+          sql`${timeEntries.id} NOT IN (${sql.raw(billedIds.join(','))})`
+        ))
+        .groupBy(projects.id, projects.name, clients.name);
+    } else {
+      unbilledQuery = await db
+        .select({
+          projectId: projects.id,
+          projectName: projects.name,
+          clientName: clients.name,
+          totalMinutes: sql<number>`SUM(${timeEntries.totalMinutes})`.as('total_minutes'),
+        })
+        .from(timeEntries)
+        .innerJoin(projects, eq(timeEntries.projectId, projects.id))
+        .innerJoin(clients, eq(projects.clientId, clients.id))
+        .where(eq(timeEntries.isBillable, true))
+        .groupBy(projects.id, projects.name, clients.name);
+    }
+    
+    const defaultHourlyRate = 75;
+    return unbilledQuery.map(row => ({
+      projectId: row.projectId,
+      projectName: row.projectName,
+      clientName: row.clientName,
+      totalMinutes: Number(row.totalMinutes) || 0,
+      estimatedAmount: ((Number(row.totalMinutes) || 0) / 60) * defaultHourlyRate,
     }));
   }
 
