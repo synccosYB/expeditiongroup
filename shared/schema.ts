@@ -1579,7 +1579,7 @@ export const paymentsRelations = relations(payments, ({ one }) => ({
 
 // Insert schemas
 export const insertNewsletterSubscriberSchema = createInsertSchema(newsletterSubscribers).omit({ createdAt: true });
-export const insertUserSchema = createInsertSchema(users).omit({ createdAt: true, updatedAt: true });
+export const insertUserSchema = createInsertSchema(users).omit({ id: true, createdAt: true, updatedAt: true });
 export const insertClientSchema = createInsertSchema(clients).omit({ createdAt: true, updatedAt: true });
 const dateCoercion = z.preprocess((val) => {
   if (val === null || val === undefined || val === '') return null;
