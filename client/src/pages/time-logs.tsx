@@ -1,3 +1,4 @@
+import { useWorkspacePage, WorkspacePagination } from "@/components/workspace-pagination";
 import { useState, useEffect } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { Link, useLocation } from "wouter";
@@ -265,6 +266,7 @@ export default function TimeLogs() {
     return { value: `user:${id}`, label: user ? `${userName(id)} (${user.email})` : `Unknown user (${id.slice(-8)})` };
   }).sort((a, b) => a.label.localeCompare(b.label));
   const filteredLogs = filterTimeLogs(unifiedLogs, { searchQuery, typeFilter, userFilter, dateFrom, dateTo });
+  const paging = useWorkspacePage(filteredLogs, 8, JSON.stringify([searchQuery, typeFilter, userFilter, dateFrom, dateTo]));
   const totalHours = sumTimeLogHours(filteredLogs);
 
   if (isLoading) {
@@ -373,7 +375,8 @@ export default function TimeLogs() {
       {usersError && <p role="alert" className="text-sm text-destructive">Could not load user names. Time entries are still grouped by their recorded user IDs.</p>}
       {filteredLogs.length > 0 ? (
         <div className="space-y-3">
-          {filteredLogs.map((log) => (
+          <WorkspacePagination {...paging} />
+          {paging.items.map((log) => (
             <Card key={log.id} className="hover-elevate" data-testid={`card-time-log-${log.id}`}>
               <CardContent className="py-4">
                 <div className="flex items-start justify-between gap-4">
