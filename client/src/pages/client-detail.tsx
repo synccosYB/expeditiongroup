@@ -820,8 +820,8 @@ export default function ClientDetail() {
                           <div className="flex items-center gap-3">
                             <CheckCircle className="h-4 w-4 text-muted-foreground" />
                             <div>
-                              <Label className="font-medium">Milestones</Label>
-                              <p className="text-xs text-muted-foreground">Allow client to view project milestones</p>
+                              <Label className="font-medium">Tasks and milestones</Label>
+                              <p className="text-xs text-muted-foreground">Show tasks assigned to visible projects and sub-projects</p>
                             </div>
                           </div>
                           <Switch
