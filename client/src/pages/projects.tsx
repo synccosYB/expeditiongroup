@@ -73,6 +73,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 const projectFormSchema = z.object({
+  parentProjectId: z.number().nullable(),
   clientId: z.number().min(1, "Client is required"),
   name: z.string().min(1, "Name is required"),
   description: z.string().optional(),
@@ -88,6 +89,8 @@ const projectFormSchema = z.object({
   status: z.enum(["intake", "in_progress", "waiting_on_client", "with_dob", "completed", "on_hold", "cancelled"]).default("intake"),
   startDate: z.string().optional(),
   targetEndDate: z.string().optional(),
+}).refine(data => !data.parentProjectId || !!data.address?.trim(), {
+  path: ["address"], message: "Enter the sub-project street address",
 });
 
 type ProjectFormData = z.infer<typeof projectFormSchema>;
@@ -213,9 +216,8 @@ export default function Projects() {
   });
   const defaultFolderPreset = folderPreferences?.templates.find(template => template.id === folderPreferences.templateId);
 
-  const form = useForm<ProjectFormData>({
-    resolver: zodResolver(projectFormSchema),
-    defaultValues: {
+  const blankProject: ProjectFormData = {
+      parentProjectId: null,
       clientId: 0,
       name: "",
       description: "",
@@ -231,8 +233,13 @@ export default function Projects() {
       status: "intake",
       startDate: "",
       targetEndDate: "",
-    },
+  };
+  const form = useForm<ProjectFormData>({
+    resolver: zodResolver(projectFormSchema),
+    defaultValues: blankProject,
   });
+  const selectedClient = form.watch("clientId");
+
 
   const municipalities = (associates ?? []).filter((associate) => associate.type === "municipality")
     .sort((left, right) => left.name.localeCompare(right.name));
@@ -424,6 +431,7 @@ export default function Projects() {
       setEditingProject(project);
       form.reset({
         clientId: project.clientId,
+        parentProjectId: project.parentProjectId ?? null,
         name: project.name,
         description: project.description || "",
         address: project.address || "",
@@ -442,7 +450,7 @@ export default function Projects() {
     } else {
       setEditingProject(null);
       setApplyDefaultFolders(true);
-      form.reset();
+      form.reset(blankProject);
     }
     setIsDialogOpen(true);
   };
@@ -455,8 +463,21 @@ export default function Projects() {
     }
   };
 
-  const filteredProjects = projects?.filter(Boolean).filter((project) => {
+  const rows = projects?.filter(Boolean) ?? [];
+  const byId = new Map(rows.map(p => [p.id, p]));
+  const childrenByParent = new Map<number, typeof rows>();
+  for (const row of rows) {
+    if (!row.parentProjectId) continue;
+    const group = childrenByParent.get(row.parentProjectId) ?? [];
+    group.push(row);
+    childrenByParent.set(row.parentProjectId, group);
+  }
+  const parentOf = (p: Project) => byId.get(p.parentProjectId ?? -1);
+  const filteredProjects = rows.filter(p => !parentOf(p))
+    .flatMap(p => [p, ...(childrenByParent.get(p.id) ?? [])])
+    .filter((project) => {
     const matchesSearch =
+      [project.address, project.city, project.zip, parentOf(project)?.name].join(" ").toLowerCase().includes(searchQuery.toLowerCase()) ||
       project.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
       project.client?.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
       project.county?.toLowerCase().includes(searchQuery.toLowerCase());
@@ -508,7 +529,10 @@ export default function Projects() {
                     <FormItem>
                       <FormLabel>Client *</FormLabel>
                       <Select
-                        onValueChange={(value) => field.onChange(parseInt(value))}
+                        onValueChange={(value) => {
+                          field.onChange(parseInt(value));
+                          form.setValue("parentProjectId", null);
+                        }}
                         value={field.value ? field.value.toString() : ""}
                       >
                         <FormControl>
@@ -524,6 +548,27 @@ export default function Projects() {
                           ))}
                         </SelectContent>
                       </Select>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+                <FormField
+                  control={form.control}
+                  name="parentProjectId"
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel>Parent project</FormLabel>
+                      <FormControl>
+                        <select className="flex h-10 w-full rounded-md border bg-background px-3 text-sm"
+                          disabled={!selectedClient || !!(editingProject && childrenByParent.has(editingProject.id))}
+                          value={field.value ?? ""}
+                          onChange={event => field.onChange(Number(event.target.value) || null)}>
+                          <option value="">Top-level project</option>
+                          {projects?.filter(p => p.clientId === selectedClient && !p.parentProjectId &&
+                            p.id !== editingProject?.id).map(p =>
+                            <option key={p.id} value={p.id}>{p.name} · {p.address || "#" + p.id}</option>)}
+                        </select>
+                      </FormControl>
                       <FormMessage />
                     </FormItem>
                   )}
@@ -888,8 +933,16 @@ export default function Projects() {
 
       {filteredProjects && filteredProjects.length > 0 ? (
         <RecordWorkspace key={`${searchQuery}:${statusFilter}`} records={filteredProjects} title={project => project.name} href={project => `/projects/${project.id}`}
-          columns={[{label:"Project",render:project=>project.name},{label:"Client",render:project=>project.client?.name ?? "—"},{label:"Stage",render:project=><StatusBadge status={project.status} type="project" />},{label:"County",render:project=>project.county ?? "—"}]}
-          details={project=><><dl><dt>Client</dt><dd>{project.client?.name ?? "—"}</dd><dt>Stage</dt><dd><StatusBadge status={project.status} type="project" /></dd><dt>Started</dt><dd>{project.startDate ? formatLocalDate(project.startDate) : "—"}</dd><dt>County</dt><dd>{project.county ?? "—"}</dd></dl>{project.description && <p className="text-sm text-muted-foreground">{project.description}</p>}<Button variant="outline" onClick={()=>handleOpenDialog(project)}>Edit project</Button></>}
+          columns={[{label:"Project",render:project=><div>{project.parentProjectId ? "↳ " : ""}{project.name}<small className="block text-muted-foreground">{project.address} {childrenByParent.has(project.id) && `· ${childrenByParent.get(project.id)?.length} sub-projects`}</small></div>},{label:"Client",render:project=>project.client?.name ?? "—"},{label:"Stage",render:project=><StatusBadge status={project.status} type="project" />},{label:"County",render:project=>project.county ?? "—"}]}
+          details={project=><>
+            {project.parentProjectId && parentOf(project) && <a className="underline" href={`/projects/${project.parentProjectId}`}>Parent · {parentOf(project)?.name}</a>}
+            {childrenByParent.get(project.id)?.map(child =>
+              <a className="block underline" key={child.id} href={`/projects/${child.id}`}>{child.name} · {child.address}</a>)}
+            {!project.parentProjectId && <Button variant="outline" onClick={() => {
+              handleOpenDialog();
+              form.reset({ ...blankProject, clientId: project.clientId, parentProjectId: project.id });
+            }}>Add sub-project</Button>}
+            <dl><dt>Address</dt><dd>{[project.address, project.city, project.state, project.zip].filter(Boolean).join(", ") || "—"}</dd><dt>Client</dt><dd>{project.client?.name ?? "—"}</dd><dt>Stage</dt><dd><StatusBadge status={project.status} type="project" /></dd><dt>Started</dt><dd>{project.startDate ? formatLocalDate(project.startDate) : "—"}</dd><dt>County</dt><dd>{project.county ?? "—"}</dd></dl>{project.description && <p className="text-sm text-muted-foreground">{project.description}</p>}<Button variant="outline" onClick={()=>handleOpenDialog(project)}>Edit project</Button></>}
           actions={project=>                  <DropdownMenu>
                     <DropdownMenuTrigger asChild>
                       <Button size="icon" variant="ghost" data-testid={`button-project-menu-${project.id}`}>

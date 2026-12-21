@@ -168,6 +168,9 @@ export const clients = pgTable("clients", {
 
 // Projects table (central object - also called Jobs)
 export const projects = pgTable("projects", {
+  parentProjectId: integer("parent_project_id"),
+  // Only top-level rows expose a target for the composite foreign key.
+  rootProjectId: integer("root_project_id").generatedAlwaysAs(sql`CASE WHEN parent_project_id IS NULL THEN id END`),
   id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
   clientId: integer("client_id").notNull().references(() => clients.id, { onDelete: "cascade" }),
   name: varchar("name", { length: 255 }).notNull(),
@@ -193,7 +196,17 @@ export const projects = pgTable("projects", {
   actualEndDate: timestamp("actual_end_date"),
   createdAt: timestamp("created_at").defaultNow(),
   updatedAt: timestamp("updated_at").defaultNow(),
-}, (table) => [unique("projects_id_client_id_key").on(table.id, table.clientId)]);
+}, (table) => [
+  unique("projects_id_client_id_key").on(table.id, table.clientId),
+  unique("projects_root_client_key").on(table.rootProjectId, table.clientId),
+  index("projects_parent_idx").on(table.parentProjectId),
+  foreignKey({
+    name: "projects_parent_fk",
+    columns: [table.parentProjectId, table.clientId],
+    foreignColumns: [table.rootProjectId, table.clientId],
+  }),
+  check("projects_child_address", sql`${table.parentProjectId} IS NULL OR length(trim(coalesce(${table.address}, ''))) > 0`),
+]);
 
 // Tasks table (with self-reference for subtasks)
 export const tasks = pgTable("tasks", {
