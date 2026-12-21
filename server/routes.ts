@@ -84,6 +84,15 @@ import {
 } from "@shared/schema";
 
 const updateClientSchema = insertClientSchema.partial();
+function handleProjectHierarchyError(error: unknown, res: import("express").Response) {
+  const hierarchyError = (error as any)?.cause?.constraint ?? (error as any)?.constraint;
+  if (hierarchyError === "projects_child_address")
+    return res.status(400).json({ message: "Enter a street address for this sub-project." });
+  if (hierarchyError === "projects_parent_fk")
+    return res.status(409).json({ message: "Choose a top-level project for the same client. Unlink sub-projects before moving or deleting a parent." });
+  return undefined;
+}
+
 const updateProjectSchema = insertProjectSchema.partial();
 const updateTaskSchema = insertTaskSchema.partial();
 function databaseError(error: unknown): { code?: string; constraint?: string } {
@@ -944,6 +953,7 @@ export async function registerRoutes(
       sendWebhook("project.created", { project }, { id: req.session.userId!, email: user?.email });
       res.status(201).json(project);
     } catch (error) {
+      if (handleProjectHierarchyError(error, res)) return;
       if (error instanceof ZodError) {
         return res.status(400).json({ message: "Invalid input", errors: error.errors });
       }
@@ -969,6 +979,7 @@ export async function registerRoutes(
       sendWebhook("project.updated", { project, changes: parsed }, { id: req.session.userId!, email: user?.email });
       res.json(project);
     } catch (error) {
+      if (handleProjectHierarchyError(error, res)) return;
       if (error instanceof ZodError) {
         return res.status(400).json({ message: "Invalid input", errors: error.errors });
       }
@@ -1010,6 +1021,7 @@ export async function registerRoutes(
       sendWebhook("project.deleted", { projectId }, { id: req.session.userId!, email: user?.email });
       res.status(204).send();
     } catch (error) {
+      if (handleProjectHierarchyError(error, res)) return;
       if ((error as { constraint?: string }).constraint?.startsWith("client_retainer_"))
         return res.status(409).json({ message: "Archive this project to preserve its retainer history." });
       console.error("Error deleting project:", error);
@@ -1069,6 +1081,7 @@ export async function registerRoutes(
       sendWebhook("project.deleted", { projectId, permanent: true }, { id: req.session.userId!, email: user?.email });
       res.status(204).send();
     } catch (error) {
+      if (handleProjectHierarchyError(error, res)) return;
       if ((error as { constraint?: string }).constraint?.startsWith("client_retainer_"))
         return res.status(409).json({ message: "Archive this project to preserve its retainer history." });
       console.error("Error permanently deleting project:", error);
