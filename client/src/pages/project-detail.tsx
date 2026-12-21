@@ -117,6 +117,42 @@ type TaskWithRelations = Task & {
   relatedAssociate?: Associate;
 };
 
+function ProjectHierarchy({ project }: { project: Project }) {
+  const { data, isError, refetch } = useQuery<Project[]>({
+    queryKey: ["/api/projects"],
+    staleTime: 0,
+    refetchOnMount: "always",
+  });
+  const parentId = project.parentProjectId;
+  const related = data?.filter(row => parentId ? row.id === parentId : row.parentProjectId === project.id);
+  if (!isError && !related?.length) return null;
+  return (
+    <section aria-label="Project hierarchy" className="min-w-0 rounded-lg border bg-card">
+      <h2 className="px-4 py-2 text-sm font-semibold">
+        {parentId ? "Parent project" : "Sub-Projects"}{!parentId && related ? " (" + related.length + ")" : ""}
+      </h2>
+      {isError ? (
+        <button className="px-4 pb-3 text-sm underline" onClick={() => refetch()}>Couldn’t load related projects. Retry</button>
+      ) : (
+        <div className="max-h-64 overflow-y-auto">
+          {related?.map(row => (
+            <Link key={row.id} href={`/projects/${row.id}`}
+              className="flex items-center justify-between gap-3 border-t px-4 py-2 text-sm hover:bg-muted focus-visible:bg-muted">
+              <span className="min-w-0 [overflow-wrap:anywhere]">
+                <span className="block font-medium">{row.name}</span>
+                <span className="block text-muted-foreground">
+                  {[row.address, row.city, row.state, row.zip].filter(Boolean).join(", ") || "No address recorded"}
+                </span>
+              </span>
+              <span className="shrink-0"><StatusBadge status={row.status} type="project" /></span>
+            </Link>
+          ))}
+        </div>
+      )}
+    </section>
+  );
+}
+
 type ProjectWithRelations = Project & {
   client: Client;
   tasks: TaskWithRelations[];
@@ -2165,6 +2201,8 @@ export default function ProjectDetail() {
           </CardContent>
         </Card>
       )}
+
+      {!isPlaceholderData && <ProjectHierarchy key={project.id} project={project} />}
 
       <Tabs value={activeTab} onValueChange={setActiveTab} activationMode="manual">
         <TabsList className="w-full sm:w-auto flex-nowrap">
