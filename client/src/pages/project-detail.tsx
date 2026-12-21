@@ -1192,7 +1192,7 @@ export default function ProjectDetail() {
       return await apiRequest("PATCH", `/api/projects/${id}`, { isVisibleToClient });
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["/api/projects", id] });
+      queryClient.invalidateQueries({ queryKey: ["/api/projects"] });
       toast({ title: "Project visibility updated" });
     },
     onError: (error) => {
@@ -2082,7 +2082,8 @@ export default function ProjectDetail() {
             </p>
             <Tooltip>
               <TooltipTrigger asChild>
-                <div 
+                <button type="button" disabled={updateProjectVisibilityMutation.isPending || isPlaceholderData}
+                  aria-pressed={!!project.isVisibleToClient}
                   className={`flex items-center gap-1.5 px-2 py-1 rounded-md cursor-pointer text-xs ${
                     project.isVisibleToClient 
                       ? 'bg-green-500/10 text-green-600 border border-green-500/30' 
@@ -2096,10 +2097,10 @@ export default function ProjectDetail() {
                   ) : (
                     <EyeOff className="h-3 w-3" />
                   )}
-                  <span className="font-medium hidden sm:inline">
-                    {project.isVisibleToClient ? 'Visible' : 'Hidden'}
+                  <span className="font-medium">
+                    {project.isVisibleToClient ? 'Portal: shared' : 'Portal: private'}
                   </span>
-                </div>
+                </button>
               </TooltipTrigger>
               <TooltipContent>
                 {project.isVisibleToClient 

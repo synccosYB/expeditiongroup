@@ -1716,7 +1716,8 @@ export async function registerRoutes(
         return res.json([]);
       }
       const allInvoices = await storage.getInvoicesByClientId(user.clientId);
-      const visibleInvoices = allInvoices.filter(inv => inv.isVisibleToClient);
+      const visibleIds = new Set((await storage.getProjectsByClientId(user.clientId)).filter(p => p.isVisibleToClient).map(p => p.id));
+      const visibleInvoices = allInvoices.filter(inv => inv.isVisibleToClient && (!inv.projectId || visibleIds.has(inv.projectId)));
       const amounts = await getInvoiceAmounts(db, visibleInvoices.filter((invoice) => invoice.status === "sent"));
       res.json(visibleInvoices.map((invoice) => ({
         ...invoice, remainingBalance: (amounts.get(invoice.id)?.balanceCents ?? 0) / 100,
@@ -1741,7 +1742,7 @@ export async function registerRoutes(
       const invoiceId = parseInt(req.params.id);
       // getInvoice returns invoice with project, client, and items included
       const invoice = await storage.getInvoice(invoiceId);
-      if (!invoice || invoice.clientId !== user.clientId || !invoice.isVisibleToClient) {
+      if (!invoice || invoice.clientId !== user.clientId || !invoice.isVisibleToClient || (invoice.projectId && (!invoice.project?.isVisibleToClient || invoice.project.clientId !== user.clientId))) {
         return res.status(404).json({ message: "Invoice not found" });
       }
       res.json(invoice);
@@ -1766,7 +1767,7 @@ export async function registerRoutes(
         return res.status(400).json({ message: "Invalid invoice ID" });
       }
       const invoice = await storage.getInvoice(invoiceId);
-      if (!invoice || invoice.clientId !== user.clientId || !invoice.isVisibleToClient) {
+      if (!invoice || invoice.clientId !== user.clientId || !invoice.isVisibleToClient || (invoice.projectId && (!invoice.project?.isVisibleToClient || invoice.project.clientId !== user.clientId))) {
         return res.status(404).json({ message: "Invoice not found" });
       }
       const payments = await storage.getPaymentsByInvoiceId(invoiceId);
@@ -1792,7 +1793,7 @@ export async function registerRoutes(
         return res.status(400).json({ message: "Invalid invoice ID" });
       }
       const invoice = await storage.getInvoice(invoiceId);
-      if (!invoice || invoice.clientId !== user.clientId || !invoice.isVisibleToClient) {
+      if (!invoice || invoice.clientId !== user.clientId || !invoice.isVisibleToClient || (invoice.projectId && (!invoice.project?.isVisibleToClient || invoice.project.clientId !== user.clientId))) {
         return res.status(404).json({ message: "Invoice not found" });
       }
       res.json(await getInvoiceBalance(db, invoice));
@@ -2939,7 +2940,7 @@ export async function registerRoutes(
       let totalDocCount = 0;
       let visibleDocCount = 0;
       try {
-        const allDocuments = await storage.getDocumentsByProjectId(projectId);
+        const allDocuments = res.locals.portal.showDocuments ? await storage.getDocumentsByProjectId(projectId) : [];
         totalDocCount = allDocuments.length;
         const visibleDocuments = allDocuments.filter(
           (d) => d.isVisibleToClient && d.storagePath,
