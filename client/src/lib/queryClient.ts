@@ -82,6 +82,7 @@ export const DASHBOARD_QUERY_KEYS: readonly (readonly unknown[])[] = [
   ["/api/invoices"],
   ["/api/invoices/stats"],
   ["/api/time-entries"],
+  ["/api/time-logs"],
 ];
 
 export function invalidateDashboardQueries() {

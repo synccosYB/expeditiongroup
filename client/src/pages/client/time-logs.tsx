@@ -54,6 +54,7 @@ export default function ClientTimeLogs() {
 
   const { data: timeEntries, isLoading: entriesLoading } = useQuery<TimeEntryWithRelations[]>({
     queryKey: ["/api/client/time-entries"],
+    staleTime: 0,
   });
 
   const { data: projects } = useQuery<Project[]>({
@@ -65,7 +66,7 @@ export default function ClientTimeLogs() {
   }
 
   const filteredEntries = timeEntries?.filter((entry) => {
-    const matchesSearch =
+    const matchesSearch = !searchTerm ||
       entry.task?.title?.toLowerCase().includes(searchTerm.toLowerCase()) ||
       entry.project?.name?.toLowerCase().includes(searchTerm.toLowerCase()) ||
       entry.notes?.toLowerCase().includes(searchTerm.toLowerCase());

@@ -102,7 +102,7 @@ function databaseError(error: unknown): { code?: string; constraint?: string } {
 }
 
 const updateAssociateSchema = insertAssociateSchema.partial();
-const updateTimeEntrySchema = insertTimeEntrySchema.partial();
+const updateTimeEntrySchema = insertTimeEntrySchema.omit({ projectId: true, taskId: true, userId: true, invoiceId: true }).partial();
 const updateFolderSchema = insertFolderSchema.partial();
 const updateDocumentSchema = insertDocumentSchema.partial();
 const updateChecklistTemplateSchema = insertChecklistTemplateSchema.partial();
@@ -1840,6 +1840,10 @@ export async function registerRoutes(
       }
       const userId = req.session.userId!;
       const parsed = insertTimeEntrySchema.parse({ ...req.body, userId });
+      const task = await storage.getTask(parsed.taskId);
+      if (!task || task.projectId !== parsed.projectId || !Number.isInteger(parsed.totalMinutes) || parsed.totalMinutes <= 0) {
+        return res.status(400).json({ message: "Choose a task on this project and enter positive whole minutes." });
+      }
       const timeEntry = await storage.createTimeEntry(parsed);
       res.status(201).json(timeEntry);
     } catch (error) {
@@ -1858,6 +1862,9 @@ export async function registerRoutes(
         return res.status(403).json({ message: "Forbidden" });
       }
       const parsed = updateTimeEntrySchema.parse(req.body);
+      if (parsed.totalMinutes !== undefined && (!Number.isInteger(parsed.totalMinutes) || parsed.totalMinutes <= 0)) {
+        return res.status(400).json({ message: "Enter positive whole minutes." });
+      }
       const timeEntry = await storage.updateTimeEntry(parseInt(req.params.id), parsed);
       if (!timeEntry) {
         return res.status(404).json({ message: "Time entry not found" });
@@ -3592,7 +3599,8 @@ export async function registerRoutes(
         if (project.isVisibleToClient) {
           const entries = await storage.getTimeEntriesByProjectId(project.id);
           for (const entry of entries) {
-            const task = await storage.getTask(entry.taskId);
+            const task = entry.task;
+            if (!task || task.projectId !== project.id) continue;
             allEntries.push({ 
               ...entry, 
               project: portalSummary(project),
