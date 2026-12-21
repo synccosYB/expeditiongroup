@@ -834,12 +834,13 @@ export class DatabaseStorage implements IStorage {
     return { success: (result.rowCount ?? 0) > 0 };
   }
 
-  // Tasks
+  // Tasks require a project. A nullable join can drop a root project when
+  // Drizzle sees its first projected column (parentProjectId) is null.
   async getTasks(): Promise<(Task & { project: Project; assignee?: User })[]> {
     const result = await db
       .select()
       .from(tasks)
-      .leftJoin(projects, eq(tasks.projectId, projects.id))
+      .innerJoin(projects, eq(tasks.projectId, projects.id))
       .leftJoin(users, eq(tasks.assigneeId, users.id))
       .orderBy(desc(tasks.createdAt));
     
@@ -858,7 +859,7 @@ export class DatabaseStorage implements IStorage {
     const result = await db
       .select()
       .from(tasks)
-      .leftJoin(projects, eq(tasks.projectId, projects.id))
+      .innerJoin(projects, eq(tasks.projectId, projects.id))
       .where(or(eq(tasks.relatedAssociateId, associateId), eq(tasks.associateId, associateId)))
       .orderBy(desc(tasks.createdAt));
     
@@ -901,7 +902,7 @@ export class DatabaseStorage implements IStorage {
     const result = await db
       .select()
       .from(tasks)
-      .leftJoin(projects, eq(tasks.projectId, projects.id))
+      .innerJoin(projects, eq(tasks.projectId, projects.id))
       .where(and(
         ne(tasks.status, "done"),
         ne(tasks.status, "cancelled"),
@@ -1091,7 +1092,7 @@ export class DatabaseStorage implements IStorage {
     const associateTasksResult = await db
       .select()
       .from(tasks)
-      .leftJoin(projects, eq(tasks.projectId, projects.id))
+      .innerJoin(projects, eq(tasks.projectId, projects.id))
       .where(or(eq(tasks.relatedAssociateId, id), eq(tasks.associateId, id)))
       .orderBy(desc(tasks.createdAt));
 
@@ -1363,7 +1364,7 @@ export class DatabaseStorage implements IStorage {
     const upcomingTasksResult = await db
       .select()
       .from(tasks)
-      .leftJoin(projects, eq(tasks.projectId, projects.id))
+      .innerJoin(projects, eq(tasks.projectId, projects.id))
       .where(and(
         ne(tasks.status, "done"),
         ne(tasks.status, "cancelled"),
@@ -1448,7 +1449,7 @@ export class DatabaseStorage implements IStorage {
       }).from(projects),
       db.select({ count: count() }).from(tasks).where(eq(tasks.status, "todo")),
       db.select({ status: projects.status, count: count() }).from(projects).groupBy(projects.status),
-      db.select().from(tasks).leftJoin(projects, eq(tasks.projectId, projects.id))
+      db.select().from(tasks).innerJoin(projects, eq(tasks.projectId, projects.id))
         .where(and(
           ne(tasks.status, "done"),
           ne(tasks.status, "cancelled"),
@@ -1458,7 +1459,7 @@ export class DatabaseStorage implements IStorage {
         .orderBy(tasks.dueDate),
       db.select().from(projects).leftJoin(clients, eq(projects.clientId, clients.id))
         .orderBy(desc(projects.createdAt)).limit(5),
-      db.select().from(tasks).leftJoin(projects, eq(tasks.projectId, projects.id))
+      db.select().from(tasks).innerJoin(projects, eq(tasks.projectId, projects.id))
         .where(ne(tasks.status, "done"))
         .orderBy(desc(tasks.createdAt)).limit(5),
       teDateFilter

@@ -465,11 +465,11 @@ export function CalendarTaskDialog({ event, isOpen, onClose }: CalendarTaskDialo
                         Project
                       </h4>
                       <Link
-                        href={`/projects/${task.project?.id}`}
+                        href={`/projects/${task.projectId}`}
                         className="text-sm text-primary hover:underline"
                         data-testid={`link-task-project-${task.projectId}`}
                       >
-                        P-{task.project?.id}: {task.project?.name}
+                        P-{task.projectId}{task.project?.name ? " · " + task.project.name : task.project?.address ? " · " + task.project.address : ""}
                       </Link>
                     </div>
 

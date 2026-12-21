@@ -602,11 +602,11 @@ function TaskDetailDialog({
                       Project
                     </h4>
                     <Link
-                      href={`/projects/${task.project?.id}`}
+                      href={`/projects/${task.projectId}`}
                       className="text-sm text-primary hover:underline"
                       data-testid={`link-task-detail-project-${task.projectId}`}
                     >
-                      P-{task.project?.id}: {task.project?.name}
+                      P-{task.projectId}{task.project?.name ? " · " + task.project.name : task.project?.address ? " · " + task.project.address : ""}
                     </Link>
                   </div>
 
@@ -949,12 +949,12 @@ function TaskHierarchyItem({
               )}
               <div className="flex items-center gap-4 mt-2 text-xs text-muted-foreground flex-wrap">
                 <Link 
-                  href={`/projects/${task.project?.id}`} 
+                  href={`/projects/${task.projectId}`}
                   className="flex items-center gap-1.5 font-medium text-foreground hover:text-primary transition-colors"
                   data-testid={`link-project-${task.projectId}`}
                   onClick={(e) => e.stopPropagation()}
                 >
-                  P-{task.project?.id}: {task.project?.name}
+                  P-{task.projectId}{task.project?.name ? " · " + task.project.name : task.project?.address ? " · " + task.project.address : ""}
                 </Link>
                 {task.assignee && (
                   <span className="flex items-center gap-1">
@@ -1340,7 +1340,7 @@ export default function Tasks() {
             <div className="mb-4 p-3 bg-muted rounded-lg">
               <p className="font-medium text-sm">{selectedTaskForTimeLog.title}</p>
               <p className="text-xs text-muted-foreground mt-1">
-                Project: {(selectedTaskForTimeLog as TaskWithProject).project?.name}
+                Project P-{selectedTaskForTimeLog.projectId} · {(selectedTaskForTimeLog as TaskWithProject).project?.name || (selectedTaskForTimeLog as TaskWithProject).project?.address}
               </p>
             </div>
           )}
