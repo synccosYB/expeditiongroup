@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {overlapIds, timeProjectLabel, clockSummary, durationText, minutesFromHours} from "../../shared/work-duration";
+import {latestWorkFirst, overlapIds, timeProjectLabel, clockSummary, durationText, minutesFromHours} from "../../shared/work-duration";
 const span = (startTime:string, endTime:string, userId="a", date="2026-12-21") => ({startTime,endTime,userId,date});
 test("minute rounding and decimal display",()=>{
   assert.equal(minutesFromHours("0.08"),5);
@@ -27,4 +27,8 @@ test("project labels retain the linked identity",()=>{
   assert.equal(timeProjectLabel(112,{name:"Unknown Project",address:"TEST Road"}),"TEST Road (#112)");
   assert.equal(timeProjectLabel(112,null),"Project #112");
   assert.equal(timeProjectLabel(112,{name:"TEST",address:null}),"TEST");
+});
+test("latest completed work appears first across projects, tasks and midnight",()=>{
+  const ordered = [span("09:45","09:50"),span("12:40","12:45"),span("23:55","00:10","a","2026-12-20"),span("00:00","00:05")].sort(latestWorkFirst);
+  assert.deepEqual(ordered.map(x=>x.endTime),["12:45","09:50","00:10","00:05"]);
 });

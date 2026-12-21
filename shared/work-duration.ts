@@ -67,3 +67,14 @@ export function timeProjectLabel(id: number, project?: { name: string; address: 
   const address = project?.address?.trim();
   return address ? address + " (#" + id + ")" : "Project #" + id;
 }
+
+type RecordedTime = { date: Date | string; startTime: string | null; endTime: string | null };
+function lastMinute(row: RecordedTime) {
+  const day = (typeof row.date === "string" ? row.date : row.date.toISOString()).slice(0,10);
+  const start = minute(row.startTime), end = minute(row.endTime);
+  const overnight = start !== null && end !== null && end < start;
+  return Date.parse(day + "T00:00:00Z") / 60000 + (end ?? start ?? -1) + (overnight ? 1440 : 0);
+}
+export function latestWorkFirst(a: RecordedTime, b: RecordedTime) {
+  return lastMinute(b) - lastMinute(a) || (minute(b.startTime) ?? -1) - (minute(a.startTime) ?? -1);
+}

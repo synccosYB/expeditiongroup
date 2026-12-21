@@ -1,3 +1,4 @@
+import { latestWorkFirst } from "@shared/work-duration";
 import { matchesAddress } from "@shared/format-address";
 import { buildTaskHierarchy } from "@/lib/task-hierarchy";
 import { useWorkspacePage, WorkspacePagination } from "@/components/workspace-pagination";
@@ -69,7 +70,7 @@ import { useToast } from "@/hooks/use-toast";
 import { apiRequest, queryClient, invalidateDashboardQueries, LIST_PAGE_REFETCH_INTERVAL_MS } from "@/lib/queryClient";
 import { isUnauthorizedError } from "@/lib/authUtils";
 import { useAuth } from "@/hooks/useAuth";
-import { parseLocalDate, parseLocalDateFromISO, formatLocalDate, formatDateForInput, isDateOverdue } from "@/lib/dateUtils";
+import { formatTimeRange12h, parseLocalDate, parseLocalDateFromISO, formatLocalDate, formatDateForInput, isDateOverdue } from "@/lib/dateUtils";
 import { useLocation, useSearch } from "wouter";
 import { format } from "date-fns";
 import type { Task, Project, User, TimeEntry } from "@shared/schema";
@@ -181,10 +182,12 @@ function TaskDetailDialog({
 
   const { data: timeEntries } = useQuery<TimeEntry[]>({
     queryKey: ["/api/tasks", effectiveTask?.id, "time-entries"],
+    refetchInterval: LIST_PAGE_REFETCH_INTERVAL_MS,
+    refetchOnWindowFocus: "always",
     enabled: !!effectiveTask?.id,
   });
 
-  const taskTimeEntries = timeEntries?.filter(te => te.taskId === effectiveTask?.id) || [];
+  const taskTimeEntries = timeEntries?.filter(te => te.taskId === effectiveTask?.id).sort(latestWorkFirst) || [];
 
   const taskForm = useForm<TaskEditFormData>({
     resolver: zodResolver(taskEditSchema),
@@ -828,7 +831,7 @@ function TaskDetailDialog({
                           {entry.date ? formatLocalDate(entry.date) : "-"}
                           {entry.startTime && entry.endTime && (
                             <span className="text-muted-foreground ml-2">
-                              {entry.startTime} - {entry.endTime}
+                              {formatTimeRange12h(entry.startTime, entry.endTime)}
                             </span>
                           )}
                         </p>

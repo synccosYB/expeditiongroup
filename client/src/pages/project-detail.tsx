@@ -1,4 +1,4 @@
-import { durationText, minutesFromHours } from "@shared/work-duration";
+import { latestWorkFirst, durationText, minutesFromHours } from "@shared/work-duration";
 import { ProjectHierarchy, AddressTasks, familyTasks, type RelatedProject } from "@/components/project-family";
 import { formatAddress } from "@shared/format-address";
 import { useState, useEffect, useRef } from "react";
@@ -84,7 +84,7 @@ import { DashboardSkeleton } from "@/components/loading-skeleton";
 import { EmptyState } from "@/components/empty-state";
 import { useToast } from "@/hooks/use-toast";
 import { parseLocalDate, formatTimeRange12h, formatDateForInput, parseLocalDateFromISO, formatDateTimeLocal, formatDateTimeLocalFull, formatLocalDate, formatLocalDateTime } from "@/lib/dateUtils";
-import { apiErrorMessage, apiRequest, queryClient, invalidateDashboardQueries } from "@/lib/queryClient";
+import { LIST_PAGE_REFETCH_INTERVAL_MS, apiErrorMessage, apiRequest, queryClient, invalidateDashboardQueries } from "@/lib/queryClient";
 import { findPermitDefault } from "@shared/municipal-permits";
 import { isUnauthorizedError } from "@/lib/authUtils";
 import { buildTaskHierarchy, groupProjectTasks, type ProjectTaskNode, type TaskNode } from "@/lib/task-hierarchy";
@@ -1110,6 +1110,8 @@ export default function ProjectDetail() {
 
   const { data: project, isLoading, isPlaceholderData } = useQuery<ProjectWithRelations>({
     queryKey: ["/api/projects", id],
+    refetchInterval: LIST_PAGE_REFETCH_INTERVAL_MS,
+    refetchOnWindowFocus: "always",
     placeholderData: (prev) => prev,
     staleTime: 0,
     refetchOnMount: true,
@@ -3270,7 +3272,9 @@ export default function ProjectDetail() {
 
           {((project.timeLogs && project.timeLogs.length > 0) || (project.timeEntries && project.timeEntries.length > 0)) ? (
             <div className="space-y-4">
-              {project.timeEntries?.map((entry) => {
+              {[...(project.timeEntries ?? []), ...(project.timeLogs ?? [])].sort(latestWorkFirst).map(row => {
+                if ("taskId" in row) {
+                const entry = row;
                 const task = project.tasks?.find(t => t.id === entry.taskId);
                 return (
                   <Card key={`entry-${entry.id}`} data-testid={`time-entry-item-${entry.id}`}>
@@ -3293,8 +3297,9 @@ export default function ProjectDetail() {
                     </CardContent>
                   </Card>
                 );
-              })}
-              {project.timeLogs?.map((log) => (
+                }
+                const log = row;
+                return (
                 <Card key={`log-${log.id}`} data-testid={`time-log-item-${log.id}`}>
                   <CardContent className="py-4">
                     <div className="flex items-start justify-between gap-4">
@@ -3345,7 +3350,8 @@ export default function ProjectDetail() {
                     </div>
                   </CardContent>
                 </Card>
-              ))}
+                );
+              })}
             </div>
           ) : (
             <Card>
