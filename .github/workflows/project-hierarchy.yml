@@ -1,0 +1,51 @@
+name: Project hierarchy
+on:
+  push:
+    branches: [feature/property-subprojects]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: test
+        ports: ['5432:5432']
+        options: --health-cmd pg_isready --health-interval 5s --health-retries 10
+    env:
+      PGPASSWORD: test
+      PGHOST: localhost
+      PGUSER: postgres
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - run: |
+          psql -v ON_ERROR_STOP=1 <<'SQL'
+          CREATE TABLE projects(id integer generated always as identity primary key, client_id integer not null, address text);
+          INSERT INTO projects(client_id,address) VALUES (1,'Original');
+          \i migrations/project-hierarchy.sql
+          INSERT INTO projects(client_id,address,parent_project_id) VALUES (1,'A',1),(1,'B',1),(2,'C',null);
+          DO $$
+          DECLARE stmt text;
+          BEGIN
+            ASSERT EXISTS(SELECT FROM projects WHERE id=1 AND address='Original' AND parent_project_id IS NULL);
+            FOREACH stmt IN ARRAY ARRAY['DELETE FROM projects WHERE id=1','UPDATE projects SET parent_project_id=2 WHERE id=2','UPDATE projects SET parent_project_id=3 WHERE id=2','UPDATE projects SET parent_project_id=4 WHERE id=2','UPDATE projects SET address=NULL WHERE id=2','UPDATE projects SET client_id=2 WHERE id=1'] LOOP
+              BEGIN
+                EXECUTE stmt;
+                RAISE EXCEPTION 'Unexpected success %',stmt;
+              EXCEPTION WHEN foreign_key_violation OR check_violation THEN NULL;
+              END;
+            END LOOP;
+          END $$;
+          UPDATE projects SET parent_project_id=NULL WHERE id=2;
+          UPDATE projects SET parent_project_id=2 WHERE id=3;
+          SQL
+      - run: npm ci
+      - run: npm run build
+      - run: npm run check
