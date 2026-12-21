@@ -33,11 +33,12 @@ function InfoItem({ label, value }: { label: string; value: string | null | unde
   );
 }
 
-function CheckItem({ label, checked }: { label: string; checked: boolean | null | undefined }) {
+function CheckItem({ label, checked }: { label: string; checked: boolean | string | null | undefined }) {
+  const affirmative = typeof checked === "string" ? checked.trim().toLowerCase() === "yes" : checked;
   return (
     <div className="flex items-center gap-2">
-      <div className={`w-4 h-4 rounded border flex items-center justify-center ${checked ? "bg-primary border-primary" : "border-muted-foreground"}`}>
-        {checked && <span className="text-primary-foreground text-xs">✓</span>}
+      <div className={`w-4 h-4 rounded border flex items-center justify-center ${affirmative ? "bg-primary border-primary" : "border-muted-foreground"}`}>
+        {affirmative && <span className="text-primary-foreground text-xs">✓</span>}
       </div>
       <span className="text-sm">{label}</span>
     </div>

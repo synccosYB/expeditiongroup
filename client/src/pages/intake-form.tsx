@@ -83,7 +83,7 @@ export default function IntakeForm() {
   const { toast } = useToast();
   const [currentStep, setCurrentStep] = useState(1);
   const isEditing = !!params.id && params.id !== "new";
-  const applicationId = isEditing ? parseInt(params.id) : null;
+  const applicationId = isEditing && params.id ? parseInt(params.id) : null;
 
   const { data: existingApplication, isLoading } = useQuery<IntakeApplication>({
     queryKey: ["/api/intake-applications", applicationId],

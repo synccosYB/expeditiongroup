@@ -76,15 +76,16 @@ function removeXHRInterceptor() {
   }
 }
 
-let screenshotHideState: {
+type ScreenshotHideState = {
   elements: { el: HTMLElement; prevDisplay: string; prevVisibility: string; prevOpacity: string }[];
   timeoutId: ReturnType<typeof setTimeout> | null;
-} | null = null;
+};
+let screenshotHideState: ScreenshotHideState | null = null;
 
 function hideWidgetForScreenshot() {
   if (screenshotHideState) return;
 
-  const elements: NonNullable<typeof screenshotHideState>["elements"] = [];
+  const elements: ScreenshotHideState["elements"] = [];
 
   document.querySelectorAll(".sdx-overlay").forEach((el) => {
     const htmlEl = el as HTMLElement;
