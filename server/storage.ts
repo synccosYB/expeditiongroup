@@ -1,3 +1,4 @@
+import { checkWorkTime } from "./time-conflicts";
 import { associateLinks } from "./associate-links";
 import { VendorCreditError } from "./vendor-credit-service";
 import { JournalBankConflict, createJournal, changeJournalStatus } from "./journal-bank-service";
@@ -1008,17 +1009,19 @@ export class DatabaseStorage implements IStorage {
   }
 
   async createTimeEntry(timeEntry: InsertTimeEntry): Promise<TimeEntry> {
-    const [newTimeEntry] = await db.insert(timeEntries).values(timeEntry).returning();
-    return newTimeEntry;
+    return db.transaction(async tx => {
+      await checkWorkTime(tx, timeEntry.userId, timeEntry, undefined, true);
+      const [saved] = await tx.insert(timeEntries).values(timeEntry).returning();
+      return saved;
+    });
   }
 
   async updateTimeEntry(id: number, timeEntry: Partial<InsertTimeEntry>): Promise<TimeEntry | undefined> {
-    const [updated] = await db
-      .update(timeEntries)
-      .set(timeEntry)
-      .where(eq(timeEntries.id, id))
-      .returning();
-    return updated;
+    return db.transaction(async tx => {
+      await checkWorkTime(tx, "", timeEntry, { source: "entry", id }, true);
+      const [saved] = await tx.update(timeEntries).set(timeEntry).where(eq(timeEntries.id, id)).returning();
+      return saved;
+    });
   }
 
   async deleteTimeEntry(id: number): Promise<boolean> {
@@ -1045,21 +1048,19 @@ export class DatabaseStorage implements IStorage {
   }
 
   async createTimeLog(timeLog: InsertTimeLog): Promise<TimeLog> {
-    const [newTimeLog] = await db.insert(timeLogs).values(timeLog).returning();
-    return newTimeLog;
+    return db.transaction(async tx => {
+      await checkWorkTime(tx, timeLog.userId, timeLog, undefined, true);
+      const [saved] = await tx.insert(timeLogs).values(timeLog).returning();
+      return saved;
+    });
   }
 
   async updateTimeLog(id: number, timeLog: Partial<InsertTimeLog>): Promise<TimeLog | undefined> {
-    const processedTimeLog = { ...timeLog };
-    if (typeof timeLog.date === 'string') {
-      processedTimeLog.date = new Date(timeLog.date);
-    }
-    const [updated] = await db
-      .update(timeLogs)
-      .set(processedTimeLog)
-      .where(eq(timeLogs.id, id))
-      .returning();
-    return updated;
+    return db.transaction(async tx => {
+      await checkWorkTime(tx, "", timeLog, { source: "log", id }, true);
+      const [saved] = await tx.update(timeLogs).set(timeLog).where(eq(timeLogs.id, id)).returning();
+      return saved;
+    });
   }
 
   async deleteTimeLog(id: number): Promise<boolean> {
