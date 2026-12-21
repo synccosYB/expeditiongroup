@@ -39,3 +39,31 @@ export function clockSummary(rows: readonly Span[]) {
   }
   return { covered, overlap, excluded };
 }
+
+// Compare before filtering or paging so hidden projects cannot hide a conflict.
+export function overlapIds(rows: readonly (Span & { id: string })[]) {
+  const overlaps = new Set<string>();
+  const latest = new Map<string, { id: string; end: number }>();
+  const ranges = rows.flatMap(row => {
+    const start = minute(row.startTime), end = minute(row.endTime);
+    const day = Date.parse(row.date.slice(0,10) + "T00:00:00Z") / 60000;
+    if (!Number.isFinite(day) || start === null || end === null || start === end) return [];
+    return [{ id: row.id, user: row.userId, start: day + start, end: day + end + (end < start ? 1440 : 0) }];
+  });
+  for (const row of ranges.sort((a,b) => a.start - b.start)) {
+    const previous = latest.get(row.user);
+    if (previous && previous.end > row.start) {
+      overlaps.add(previous.id);
+      overlaps.add(row.id);
+    }
+    if (!previous || row.end > previous.end) latest.set(row.user, row);
+  }
+  return overlaps;
+}
+
+export function timeProjectLabel(id: number, project?: { name: string; address: string | null } | null) {
+  const name = project?.name?.trim();
+  if (name && !/^unknown project$/i.test(name)) return name;
+  const address = project?.address?.trim();
+  return address ? address + " (#" + id + ")" : "Project #" + id;
+}
