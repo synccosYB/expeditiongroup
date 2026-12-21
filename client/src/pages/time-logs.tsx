@@ -1,4 +1,4 @@
-import { clockSummary, durationText, minutesFromHours } from "@shared/work-duration";
+import { overlapIds, timeProjectLabel, clockSummary, durationText, minutesFromHours } from "@shared/work-duration";
 import { useWorkspacePage, WorkspacePagination } from "@/components/workspace-pagination";
 import { useState, useEffect } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
@@ -41,6 +41,7 @@ type TimeEntryWithRelations = TimeEntry & { project: Project; task: Task };
 type UnifiedTimeLog = {
   id: string;
   originalId: number;
+  invoiceId: number | null;
   source: "legacy" | "entry";
   userId: string;
   userName: string;
@@ -109,6 +110,7 @@ export default function TimeLogs() {
     queryKey: ["/api/projects"],
   });
 
+  const projectIndex = new Map(projects?.map(project => [project.id, project]));
   const { data: invoices } = useQuery<(Invoice & { items?: { timeLogId?: number | null; timeEntryId?: number | null }[] })[]>({
     queryKey: ["/api/invoices"],
   });
@@ -169,7 +171,7 @@ export default function TimeLogs() {
       const { invoiceNumber } = await nextNumberRes.json();
       
       const hourlyRate = project.client.hourlyRate || "75";
-      const hours = log.totalHours;
+      const hours = minutesFromHours(log.totalHours) / 60;
       const amount = (hours * parseFloat(hourlyRate)).toFixed(2);
       const dateStr = formatLocalDate(log.date);
       
@@ -211,6 +213,7 @@ export default function TimeLogs() {
       toast({ title: "This time log is not billable", variant: "destructive" });
       return;
     }
+    if (conflicts.has(log.id) && !window.confirm("This time overlaps another entry for the same person. Have you reviewed the overlap and want to draft the full duration for " + log.projectName + "?")) return;
     setGeneratingInvoiceFor(log.id);
     generateInvoiceMutation.mutate(log);
   };
@@ -219,12 +222,13 @@ export default function TimeLogs() {
     ...(timeLogs?.map((log) => ({
       id: `log-${log.id}`,
       originalId: log.id,
+      invoiceId: log.invoiceId,
       source: "legacy" as const,
       userId: log.userId,
       userName: userName(log.userId),
       description: log.taskDescription,
       projectId: log.projectId,
-      projectName: log.project?.name || "Unknown Project",
+      projectName: timeProjectLabel(log.projectId, projectIndex.get(log.projectId) ?? log.project),
       date: log.date as unknown as string,
       startTime: log.startTime,
       endTime: log.endTime,
@@ -236,12 +240,13 @@ export default function TimeLogs() {
     ...(timeEntries?.map((entry) => ({
       id: `entry-${entry.id}`,
       originalId: entry.id,
+      invoiceId: entry.invoiceId,
       source: "entry" as const,
       userId: entry.userId,
       userName: userName(entry.userId),
       description: entry.task?.title || "Task",
       projectId: entry.projectId,
-      projectName: entry.project?.name || "Unknown Project",
+      projectName: timeProjectLabel(entry.projectId, projectIndex.get(entry.projectId) ?? entry.project),
       date: entry.date as unknown as string,
       startTime: entry.startTime,
       endTime: entry.endTime,
@@ -269,6 +274,7 @@ export default function TimeLogs() {
   const filteredLogs = filterTimeLogs(unifiedLogs, { searchQuery, typeFilter, userFilter, dateFrom, dateTo });
   const paging = useWorkspacePage(filteredLogs, 8, JSON.stringify([searchQuery, typeFilter, userFilter, dateFrom, dateTo]));
   const totalMinutes = filteredLogs.reduce((sum, row) => sum + minutesFromHours(row.totalHours), 0);
+  const conflicts = overlapIds(unifiedLogs);
   const clock = clockSummary(filteredLogs);
 
   if (isLoading) {
@@ -388,6 +394,8 @@ export default function TimeLogs() {
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center gap-2 flex-wrap">
                       <p className="text-sm font-medium">{log.description}</p>
+                      <Badge variant="outline">{log.source === "legacy" ? "Project time" : "Task time"}</Badge>
+                      {conflicts.has(log.id) && <Badge variant="outline" className="text-amber-700">Overlap · review before billing</Badge>}
                       {log.isBillable && (
                         <Badge variant="outline" className="text-xs">
                           <CheckCircle className="h-3 w-3 mr-1" />
@@ -423,7 +431,7 @@ export default function TimeLogs() {
                         ? billedTimeLogIds.has(log.originalId)
                         : billedTimeEntryIds.has(log.originalId);
                       
-                      if (isAlreadyBilled) {
+                      if (isAlreadyBilled || (log.invoiceId != null && !invoices?.some(inv => inv.id === log.invoiceId && inv.status === "cancelled"))) {
                         return (
                           <Badge variant="outline" className="text-xs text-muted-foreground">
                             Billed
@@ -436,7 +444,7 @@ export default function TimeLogs() {
                           variant="ghost"
                           size="icon"
                           onClick={() => handleGenerateInvoice(log)}
-                          disabled={generatingInvoiceFor === log.id}
+                          disabled={!invoices || !projects || generatingInvoiceFor !== null}
                           data-testid={`button-generate-invoice-${log.id}`}
                           title="Generate Invoice"
                         >

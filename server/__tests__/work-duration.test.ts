@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {clockSummary, durationText, minutesFromHours} from "../../shared/work-duration";
+import {overlapIds, timeProjectLabel, clockSummary, durationText, minutesFromHours} from "../../shared/work-duration";
 const span = (startTime:string, endTime:string, userId="a", date="2026-12-21") => ({startTime,endTime,userId,date});
 test("minute rounding and decimal display",()=>{
   assert.equal(minutesFromHours("0.08"),5);
@@ -12,4 +12,19 @@ test("overlaps do not double count clock time",()=>{
 });
 test("overnight, separate staff and unclocked work",()=>{
   assert.deepEqual(clockSummary([span("23:30","00:30"),span("00:00","01:00","a","2026-12-22"),span("23:30","23:45","b"),span("","")]),{covered:105,overlap:30,excluded:1});
+});
+test("overlaps span sources, nested intervals and midnight but exclude adjacent work and other staff",()=>{
+  const ids = overlapIds([
+    {id:"log-1",...span("23:45","00:30")},
+    {id:"entry-1",...span("00:01","00:10","a","2026-12-22")},
+    {id:"entry-2",...span("00:10","00:15","a","2026-12-22")},
+    {id:"adjacent",...span("00:30","00:40","a","2026-12-22")},
+    {id:"other",...span("23:45","00:30","b")},
+  ]);
+  assert.deepEqual([...ids].sort(),["entry-1","entry-2","log-1"]);
+});
+test("project labels retain the linked identity",()=>{
+  assert.equal(timeProjectLabel(112,{name:"Unknown Project",address:"TEST Road"}),"TEST Road (#112)");
+  assert.equal(timeProjectLabel(112,null),"Project #112");
+  assert.equal(timeProjectLabel(112,{name:"TEST",address:null}),"TEST");
 });
