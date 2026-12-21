@@ -277,7 +277,7 @@ export default function SalesContacts() {
                     <FormItem>
                       <FormLabel>Company</FormLabel>
                       <FormControl>
-                        <Input {...field} data-testid="input-contact-company" />
+                        <Input {...field} value={field.value ?? ""} data-testid="input-contact-company" />
                       </FormControl>
                       <FormMessage />
                     </FormItem>
@@ -290,7 +290,7 @@ export default function SalesContacts() {
                     <FormItem>
                       <FormLabel>Job Title</FormLabel>
                       <FormControl>
-                        <Input {...field} data-testid="input-contact-title" />
+                        <Input {...field} value={field.value ?? ""} data-testid="input-contact-title" />
                       </FormControl>
                       <FormMessage />
                     </FormItem>
@@ -304,7 +304,7 @@ export default function SalesContacts() {
                       <FormItem>
                         <FormLabel>Email</FormLabel>
                         <FormControl>
-                          <Input type="email" {...field} data-testid="input-contact-email" />
+                          <Input type="email" {...field} value={field.value ?? ""} data-testid="input-contact-email" />
                         </FormControl>
                         <FormMessage />
                       </FormItem>
@@ -317,7 +317,7 @@ export default function SalesContacts() {
                       <FormItem>
                         <FormLabel>Phone</FormLabel>
                         <FormControl>
-                          <Input {...field} data-testid="input-contact-phone" />
+                          <Input {...field} value={field.value ?? ""} data-testid="input-contact-phone" />
                         </FormControl>
                         <FormMessage />
                       </FormItem>
@@ -331,7 +331,7 @@ export default function SalesContacts() {
                     render={({ field }) => (
                       <FormItem>
                         <FormLabel>Lead Source</FormLabel>
-                        <Select onValueChange={field.onChange} value={field.value}>
+                        <Select onValueChange={field.onChange} value={field.value ?? ''}>
                           <FormControl>
                             <SelectTrigger data-testid="select-contact-source">
                               <SelectValue placeholder="Select source" />
@@ -384,7 +384,7 @@ export default function SalesContacts() {
                     <FormItem>
                       <FormLabel>Estimated Value ($)</FormLabel>
                       <FormControl>
-                        <Input type="number" {...field} data-testid="input-contact-value" />
+                        <Input type="number" {...field} value={field.value ?? ""} data-testid="input-contact-value" />
                       </FormControl>
                       <FormMessage />
                     </FormItem>
@@ -397,7 +397,7 @@ export default function SalesContacts() {
                     <FormItem>
                       <FormLabel>Notes</FormLabel>
                       <FormControl>
-                        <Textarea {...field} data-testid="input-contact-notes" />
+                        <Textarea {...field} value={field.value ?? ""} data-testid="input-contact-notes" />
                       </FormControl>
                       <FormMessage />
                     </FormItem>

@@ -163,7 +163,7 @@ export function GlobalSearch() {
                         <div className="flex-1 min-w-0">
                           <div className="font-medium truncate">{project.name}</div>
                           <div className="text-sm text-muted-foreground truncate">
-                            {project.propertyAddress} {project.internalCode && `(${project.internalCode})`}
+                            {project.address} {project.internalCode && `(${project.internalCode})`}
                           </div>
                         </div>
                         <Badge variant="outline" className="shrink-0">Job</Badge>

@@ -1578,9 +1578,9 @@ export const paymentsRelations = relations(payments, ({ one }) => ({
 }));
 
 // Insert schemas
-export const insertNewsletterSubscriberSchema = createInsertSchema(newsletterSubscribers).omit({ id: true, createdAt: true });
+export const insertNewsletterSubscriberSchema = createInsertSchema(newsletterSubscribers).omit({ createdAt: true });
 export const insertUserSchema = createInsertSchema(users).omit({ id: true, createdAt: true, updatedAt: true });
-export const insertClientSchema = createInsertSchema(clients).omit({ id: true, createdAt: true, updatedAt: true });
+export const insertClientSchema = createInsertSchema(clients).omit({ createdAt: true, updatedAt: true });
 const dateCoercion = z.preprocess((val) => {
   if (val === null || val === undefined || val === '') return null;
   if (val instanceof Date) return val;
@@ -1595,13 +1595,13 @@ const dateCoercion = z.preprocess((val) => {
   return val;
 }, z.date().nullable().optional());
 
-export const insertProjectSchema = createInsertSchema(projects).omit({ id: true, createdAt: true, updatedAt: true }).extend({
+export const insertProjectSchema = createInsertSchema(projects).omit({ createdAt: true, updatedAt: true }).extend({
   permitType: permitTypeSchema.nullable().optional(),
   startDate: dateCoercion,
   targetEndDate: dateCoercion,
   actualEndDate: dateCoercion,
 });
-export const insertTaskSchema = createInsertSchema(tasks).omit({ id: true, createdAt: true, updatedAt: true }).extend({
+export const insertTaskSchema = createInsertSchema(tasks).omit({ createdAt: true, updatedAt: true }).extend({
   dueDate: z.preprocess((val) => {
     if (val === null || val === undefined || val === '') return null;
     if (val instanceof Date) return val;
@@ -1618,7 +1618,7 @@ export const insertTaskSchema = createInsertSchema(tasks).omit({ id: true, creat
   relatedAssociateId: z.number().int().nullable().optional(),
   completedAt: dateCoercion,
 });
-export const insertNoteSchema = createInsertSchema(notes).omit({ id: true, createdAt: true, updatedAt: true });
+export const insertNoteSchema = createInsertSchema(notes).omit({ createdAt: true, updatedAt: true });
 const requiredDateCoercion = z.preprocess((val) => {
   if (val instanceof Date) return val;
   if (typeof val === 'string') {
@@ -1632,103 +1632,105 @@ const requiredDateCoercion = z.preprocess((val) => {
   return val;
 }, z.date());
 
-export const insertTimeEntrySchema = createInsertSchema(timeEntries).omit({ id: true, createdAt: true }).extend({
+export const insertTimeEntrySchema = createInsertSchema(timeEntries).omit({ createdAt: true }).extend({
   date: requiredDateCoercion,
 });
-export const insertTimeLogSchema = createInsertSchema(timeLogs).omit({ id: true, createdAt: true }).extend({
+export const insertTimeLogSchema = createInsertSchema(timeLogs).omit({ createdAt: true }).extend({
   date: requiredDateCoercion,
 });
-export const insertAssociateSchema = createInsertSchema(associates).omit({ id: true, createdAt: true, updatedAt: true });
-export const insertProjectAssociateSchema = createInsertSchema(projectAssociates).omit({ id: true, createdAt: true });
-export const insertFolderSchema = createInsertSchema(folders).omit({ id: true, createdAt: true, updatedAt: true });
-export const insertFolderTemplateSchema = createInsertSchema(folderTemplates).omit({ id: true, createdAt: true, updatedAt: true });
-export const insertDocumentSchema = createInsertSchema(documents).omit({ id: true, createdAt: true });
+export const insertAssociateSchema = createInsertSchema(associates).omit({ createdAt: true, updatedAt: true });
+export const insertProjectAssociateSchema = createInsertSchema(projectAssociates).omit({ createdAt: true });
+export const insertFolderSchema = createInsertSchema(folders).omit({ createdAt: true, updatedAt: true });
+export const insertFolderTemplateSchema = createInsertSchema(folderTemplates).omit({ createdAt: true, updatedAt: true });
+export const insertDocumentSchema = createInsertSchema(documents).omit({ createdAt: true });
 export const insertChecklistTemplateSchema = createInsertSchema(checklistTemplates).omit({
-  id: true,
   createdAt: true,
   updatedAt: true,
 }).extend({
   permitType: permitTypeSchema.nullable().optional(),
 });
-export const insertChecklistInstanceSchema = createInsertSchema(checklistInstances).omit({ id: true, createdAt: true, updatedAt: true });
-export const insertTaskReminderSchema = createInsertSchema(taskReminders).omit({ id: true, createdAt: true, sentAt: true, errorMessage: true }).extend({
+export const insertChecklistInstanceSchema = createInsertSchema(checklistInstances).omit({ createdAt: true, updatedAt: true });
+export const insertTaskReminderSchema = createInsertSchema(taskReminders).omit({ createdAt: true, sentAt: true, errorMessage: true }).extend({
   scheduledAt: z.preprocess((val) => {
     if (val instanceof Date) return val;
     if (typeof val === 'string') return new Date(val);
     return val;
   }, z.date()),
 });
-export const insertInvoiceSchema = createInsertSchema(invoices).omit({ id: true, updatedAt: true, paidAt: true }).extend({
+export const insertInvoiceSchema = createInsertSchema(invoices).omit({ updatedAt: true, paidAt: true }).extend({
   createdAt: dateCoercion,
   dueDate: dateCoercion,
   hourlyRate: z.string().nullable().optional(),
 });
-export const insertInvoiceItemSchema = createInsertSchema(invoiceItems).omit({ id: true, createdAt: true });
-export const insertDailyActivityLogSchema = createInsertSchema(dailyActivityLogs).omit({ id: true, createdAt: true, updatedAt: true }).extend({
+export const insertInvoiceItemSchema = createInsertSchema(invoiceItems).omit({ createdAt: true });
+export const insertDailyActivityLogSchema = createInsertSchema(dailyActivityLogs).omit({ createdAt: true, updatedAt: true }).extend({
   date: requiredDateCoercion,
 });
 
 // Client Portal insert schemas
-export const insertClientPortalSettingsSchema = createInsertSchema(clientPortalSettings).omit({ id: true, createdAt: true, updatedAt: true });
-export const insertProjectMilestoneSchema = createInsertSchema(projectMilestones).omit({ id: true, createdAt: true, updatedAt: true }).extend({
+export const insertClientPortalSettingsSchema = createInsertSchema(clientPortalSettings).omit({ createdAt: true, updatedAt: true });
+export const insertProjectMilestoneSchema = createInsertSchema(projectMilestones).omit({ createdAt: true, updatedAt: true }).extend({
   completedAt: dateCoercion,
   dueDate: dateCoercion,
 });
-export const insertDocumentRequestSchema = createInsertSchema(documentRequests).omit({ id: true, createdAt: true, updatedAt: true }).extend({
+export const insertDocumentRequestSchema = createInsertSchema(documentRequests).omit({ createdAt: true, updatedAt: true }).extend({
   dueDate: dateCoercion,
 });
-export const insertAuditLogSchema = createInsertSchema(auditLogs).omit({ id: true, createdAt: true });
-export const insertAccountAuditLogSchema = createInsertSchema(accountAuditLogs).omit({ id: true, createdAt: true });
-export const insertIntakeApplicationSchema = createInsertSchema(intakeApplications).omit({ id: true, createdAt: true, updatedAt: true }).extend({
+export const insertAuditLogSchema = createInsertSchema(auditLogs).omit({ createdAt: true });
+export const insertAccountAuditLogSchema = createInsertSchema(accountAuditLogs).omit({ createdAt: true });
+export const insertIntakeApplicationSchema = createInsertSchema(intakeApplications).omit({ createdAt: true, updatedAt: true }).extend({
+  proximityFeatures: z.array(z.string()).nullish(),
+  referralAgencies: z.array(z.string()).nullish(),
+  boardsApprovals: z.record(z.boolean()).nullish(),
   submittedAt: dateCoercion,
   convertedAt: dateCoercion,
 });
 
 // Sales Pipeline insert schemas
-export const insertSalesContactSchema = createInsertSchema(salesContacts).omit({ id: true, createdAt: true, updatedAt: true }).extend({
+export const insertSalesContactSchema = createInsertSchema(salesContacts).omit({ createdAt: true, updatedAt: true }).extend({
   lastContactedAt: dateCoercion,
   nextFollowUpAt: dateCoercion,
 });
-export const insertServiceSchema = createInsertSchema(services).omit({ id: true, createdAt: true, updatedAt: true });
-export const insertProposalSchema = createInsertSchema(proposals).omit({ id: true, createdAt: true, updatedAt: true, sentAt: true, acceptedAt: true, rejectedAt: true }).extend({
+export const insertServiceSchema = createInsertSchema(services).omit({ createdAt: true, updatedAt: true });
+export const insertProposalSchema = createInsertSchema(proposals).omit({ createdAt: true, updatedAt: true, sentAt: true, acceptedAt: true, rejectedAt: true }).extend({
   validUntil: dateCoercion,
 });
-export const insertProposalItemSchema = createInsertSchema(proposalItems).omit({ id: true, createdAt: true });
+export const insertProposalItemSchema = createInsertSchema(proposalItems).omit({ createdAt: true });
 
 // Bookkeeping insert schemas
-export const insertAccountSchema = createInsertSchema(accounts).omit({ id: true, createdAt: true, updatedAt: true });
-export const insertVendorSchema = createInsertSchema(vendors).omit({ id: true, createdAt: true, updatedAt: true });
-export const insertBankAccountSchema = createInsertSchema(bankAccounts).extend({ checkSignature: checkSignatureSchema.nullable().optional() }).omit({ id: true, createdAt: true, updatedAt: true });
-export const insertBankTransactionSchema = createInsertSchema(bankTransactions).omit({ id: true, createdAt: true, updatedAt: true, checkDetails: true, journalEntryLineId: true }).extend({
+export const insertAccountSchema = createInsertSchema(accounts).omit({ createdAt: true, updatedAt: true });
+export const insertVendorSchema = createInsertSchema(vendors).omit({ createdAt: true, updatedAt: true });
+export const insertBankAccountSchema = createInsertSchema(bankAccounts).extend({ checkSignature: checkSignatureSchema.nullable().optional() }).omit({ createdAt: true, updatedAt: true });
+export const insertBankTransactionSchema = createInsertSchema(bankTransactions).omit({ createdAt: true, updatedAt: true, checkDetails: true, journalEntryLineId: true }).extend({
   transactionDate: requiredDateCoercion,
 });
-export const insertExpenseSchema = createInsertSchema(expenses).omit({ id: true, createdAt: true, updatedAt: true, rebilledAt: true }).extend({
+export const insertExpenseSchema = createInsertSchema(expenses).omit({ createdAt: true, updatedAt: true, rebilledAt: true }).extend({
   expenseDate: requiredDateCoercion,
 });
-export const insertBillSchema = createInsertSchema(bills).omit({ id: true, createdAt: true, updatedAt: true, amountCredited: true }).extend({
+export const insertBillSchema = createInsertSchema(bills).omit({ createdAt: true, updatedAt: true, amountCredited: true }).extend({
   billDate: requiredDateCoercion,
   dueDate: dateCoercion,
 });
-export const insertBillItemSchema = createInsertSchema(billItems).omit({ id: true, billId: true, createdAt: true });
-export const insertBillPaymentSchema = createInsertSchema(billPayments).omit({ id: true, createdAt: true, checkDetails: true }).extend({
+export const insertBillItemSchema = createInsertSchema(billItems).omit({ billId: true, createdAt: true });
+export const insertBillPaymentSchema = createInsertSchema(billPayments).omit({ createdAt: true, checkDetails: true }).extend({
   paymentDate: requiredDateCoercion,
 });
-export const insertBankReconciliationSchema = createInsertSchema(bankReconciliations).omit({ id: true, createdAt: true, updatedAt: true, completedAt: true, lastActivityAt: true }).extend({
+export const insertBankReconciliationSchema = createInsertSchema(bankReconciliations).omit({ createdAt: true, updatedAt: true, completedAt: true, lastActivityAt: true }).extend({
   statementDate: requiredDateCoercion,
 });
-export const insertDepositSchema = createInsertSchema(deposits).omit({ id: true, createdAt: true }).extend({
+export const insertDepositSchema = createInsertSchema(deposits).omit({ createdAt: true }).extend({
   depositDate: requiredDateCoercion,
 });
 export const insertPaymentSchema = createInsertSchema(payments).omit({
-  id: true, createdAt: true, updatedAt: true, depositedAt: true,
+  createdAt: true, updatedAt: true, depositedAt: true,
   retainerRequestId: true, retainerReceiptKey: true, retainerVoidedAt: true, retainerVoidedByUserId: true,
 }).extend({
   paymentDate: requiredDateCoercion,
 });
-export const insertJournalEntrySchema = createInsertSchema(journalEntries).omit({ id: true, createdAt: true, updatedAt: true }).extend({
+export const insertJournalEntrySchema = createInsertSchema(journalEntries).omit({ createdAt: true, updatedAt: true }).extend({
   entryDate: requiredDateCoercion,
 });
-export const insertJournalEntryLineSchema = createInsertSchema(journalEntryLines).omit({ id: true, journalEntryId: true, createdAt: true });
+export const insertJournalEntryLineSchema = createInsertSchema(journalEntryLines).omit({ journalEntryId: true, createdAt: true });
 
 // Types
 export type UpsertUser = typeof users.$inferInsert;

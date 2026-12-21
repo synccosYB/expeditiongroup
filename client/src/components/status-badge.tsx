@@ -94,7 +94,6 @@ export function TaskTypeBadge({ type }: { type: "road" | "office" }) {
   return (
     <Badge
       variant="outline"
-      size="sm"
       className={cn(
         "no-default-hover-elevate no-default-active-elevate text-xs",
         type === "road" 
@@ -121,7 +120,6 @@ export function AssociateTypeBadge({ type }: { type: string }) {
   return (
     <Badge
       variant="secondary"
-      size="sm"
       className="no-default-hover-elevate no-default-active-elevate"
     >
       {typeLabels[type] || type}

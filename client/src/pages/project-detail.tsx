@@ -408,7 +408,7 @@ function ReminderDialog({
                       </div>
                     </div>
                     <div className="flex items-center gap-2">
-                      <Badge variant={getStatusColor(reminder.status) as any} size="sm">
+                      <Badge variant={getStatusColor(reminder.status) as any}>
                         {reminder.status}
                       </Badge>
                       <Tooltip>
@@ -462,10 +462,10 @@ function ReminderDialog({
                           <p className="text-sm">{formatDateTimeLocalFull(reminder.sentAt)}</p>
                         </div>
                       )}
-                      {reminder.failureReason && (
+                      {reminder.errorMessage && (
                         <div>
                           <p className="text-xs text-muted-foreground text-destructive">Failure Reason</p>
-                          <p className="text-sm text-destructive">{reminder.failureReason}</p>
+                          <p className="text-sm text-destructive">{reminder.errorMessage}</p>
                         </div>
                       )}
                     </div>
@@ -765,8 +765,8 @@ function TaskHierarchyItem({
             <p className={`text-sm font-medium ${task.status === "done" ? "line-through text-muted-foreground" : ""}`}>
               {task.title}
             </p>
-            <Badge variant="outline" size="sm">{task.type.replace(/_/g, ' ')}</Badge>
-            <Badge variant={task.priority === 'urgent' ? 'destructive' : task.priority === 'high' ? 'default' : 'secondary'} size="sm">
+            <Badge variant="outline">{task.type.replace(/_/g, ' ')}</Badge>
+            <Badge variant={task.priority === 'urgent' ? 'destructive' : task.priority === 'high' ? 'default' : 'secondary'}>
               {task.priority}
             </Badge>
             {task.status !== "done" && task.status !== "todo" && (
@@ -811,7 +811,7 @@ function TaskHierarchyItem({
               <PopoverContent className="w-auto p-0" align="start">
                 <DayPicker
                   mode="single"
-                  selected={task.dueDate ? parseLocalDateFromISO(task.dueDate) : undefined}
+                  selected={task.dueDate ? parseLocalDateFromISO(task.dueDate) ?? undefined : undefined}
                   onSelect={(date) => {
                     if (date) {
                       onUpdateDueDate(task.id, formatDateForInput(date));
@@ -836,7 +836,7 @@ function TaskHierarchyItem({
                 )}
               </PopoverContent>
             </Popover>
-            <Badge variant="outline" size="sm">{task.locationType}</Badge>
+            <Badge variant="outline">{task.locationType}</Badge>
           </div>
           <div className="mt-2">
             <Button
@@ -848,7 +848,7 @@ function TaskHierarchyItem({
             >
               <MessageSquare className="h-3 w-3 mr-1" />
               {notesExpanded ? "Hide" : "View"} Note History
-              <Badge variant={taskNotes && taskNotes.length > 0 ? "default" : "secondary"} size="sm" className="ml-1">
+              <Badge variant={taskNotes && taskNotes.length > 0 ? "default" : "secondary"} className="ml-1">
                 {taskNotes?.length || 0}
               </Badge>
               {notesExpanded ? <ChevronDown className="h-3 w-3 ml-1" /> : <ChevronRight className="h-3 w-3 ml-1" />}
@@ -864,7 +864,7 @@ function TaskHierarchyItem({
                         <span>-</span>
                         <span>{formatLocalDate(note.createdAt)}</span>
                         {note.isVisibleToClient && (
-                          <Badge variant="outline" size="sm">Visible</Badge>
+                          <Badge variant="outline">Visible</Badge>
                         )}
                       </div>
                     </div>
@@ -3071,7 +3071,7 @@ export default function ProjectDetail() {
                         <p className="font-medium">{pa.associate?.name}</p>
                         <AssociateTypeBadge type={pa.associate?.type || 'other'} />
                         {pa.role && (
-                          <Badge variant="outline" size="sm">{pa.role}</Badge>
+                          <Badge variant="outline">{pa.role}</Badge>
                         )}
                       </div>
                       {pa.associate?.company && (
@@ -3156,25 +3156,25 @@ export default function ProjectDetail() {
                             <span>-</span>
                             <span>{formatLocalDateTime(note.createdAt)}</span>
                             {note.isVisibleToClient && (
-                              <Badge variant="outline" size="sm">Visible to client</Badge>
+                              <Badge variant="outline">Visible to client</Badge>
                             )}
                           </div>
                           {(linkedTask || linkedAssociate || linkedClient) && (
                             <div className="flex items-center gap-2 mt-2 text-xs flex-wrap">
                               {linkedTask && (
-                                <Badge variant="secondary" size="sm" className="gap-1">
+                                <Badge variant="secondary" className="gap-1">
                                   <ClipboardList className="h-3 w-3" />
                                   Task: {linkedTask.title}
                                 </Badge>
                               )}
                               {linkedAssociate && (
-                                <Badge variant="secondary" size="sm" className="gap-1">
+                                <Badge variant="secondary" className="gap-1">
                                   <Users className="h-3 w-3" />
                                   {linkedAssociate.name}
                                 </Badge>
                               )}
                               {linkedClient && (
-                                <Badge variant="secondary" size="sm" className="gap-1">
+                                <Badge variant="secondary" className="gap-1">
                                   <Users className="h-3 w-3" />
                                   Client: {linkedClient.name}
                                 </Badge>
@@ -3303,7 +3303,7 @@ export default function ProjectDetail() {
                               <span>{formatTimeRange12h(entry.startTime, entry.endTime)}</span>
                             )}
                             <span className="font-medium text-foreground">{((entry.totalMinutes || 0) / 60).toFixed(1)} hrs</span>
-                            {entry.isBillable && <Badge variant="outline" size="sm">Billable</Badge>}
+                            {entry.isBillable && <Badge variant="outline">Billable</Badge>}
                           </div>
                           {entry.notes && <p className="text-xs text-muted-foreground mt-2">{entry.notes}</p>}
                         </div>

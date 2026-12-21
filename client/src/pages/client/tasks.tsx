@@ -467,7 +467,7 @@ export default function ClientTasks() {
                         {task.title}
                       </span>
                       <StatusBadge status={task.status} type="task" />
-                      {(task.type === "road" || task.type === "office") && <TaskTypeBadge type={task.type} />}
+                      {(task.locationType === "road" || task.locationType === "office") && <TaskTypeBadge type={task.locationType} />}
                       {task.priority === "urgent" && <Badge variant="destructive">Urgent</Badge>}
                       {task.priority === "high" && <Badge variant="default">High</Badge>}
                       {isOverdue(task) && (
