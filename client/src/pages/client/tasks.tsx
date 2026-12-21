@@ -92,6 +92,7 @@ function ClientTaskDetailDialog({
 
   const { data: timeEntries } = useQuery<(TimeEntry & { project: Project; task: Task })[]>({
     queryKey: ["/api/client/time-entries"],
+    staleTime: 0,
     enabled: isOpen,
   });
 
@@ -325,7 +326,7 @@ export default function ClientTasks() {
   };
 
   const filteredTasks = tasks?.filter((task) => {
-    const matchesSearch =
+    const matchesSearch = !searchTerm ||
       (task.project && matchesAddress(task.project, searchTerm)) ||
       task.title.toLowerCase().includes(searchTerm.toLowerCase()) ||
       task.project?.name?.toLowerCase().includes(searchTerm.toLowerCase()) ||

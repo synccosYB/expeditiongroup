@@ -1,3 +1,4 @@
+import { clockSummary, durationText, minutesFromHours } from "@shared/work-duration";
 import { useWorkspacePage, WorkspacePagination } from "@/components/workspace-pagination";
 import { useState, useEffect } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
@@ -31,7 +32,7 @@ import { ListSkeleton } from "@/components/loading-skeleton";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest, queryClient, invalidateDashboardQueries, LIST_PAGE_REFETCH_INTERVAL_MS } from "@/lib/queryClient";
 import type { TimeLog, TimeEntry, Project, User, Task, Client, Invoice } from "@shared/schema";
-import { filterTimeLogs, sumTimeLogHours } from "@/lib/time-log-filter";
+import { filterTimeLogs } from "@/lib/time-log-filter";
 import { formatTimeRange12h, formatLocalDate, parseLocalDateFromISO } from "@/lib/dateUtils";
 
 type TimeLogWithRelations = TimeLog & { project: Project; user?: User };
@@ -267,7 +268,8 @@ export default function TimeLogs() {
   }).sort((a, b) => a.label.localeCompare(b.label));
   const filteredLogs = filterTimeLogs(unifiedLogs, { searchQuery, typeFilter, userFilter, dateFrom, dateTo });
   const paging = useWorkspacePage(filteredLogs, 8, JSON.stringify([searchQuery, typeFilter, userFilter, dateFrom, dateTo]));
-  const totalHours = sumTimeLogHours(filteredLogs);
+  const totalMinutes = filteredLogs.reduce((sum, row) => sum + minutesFromHours(row.totalHours), 0);
+  const clock = clockSummary(filteredLogs);
 
   if (isLoading) {
     return (
@@ -294,8 +296,11 @@ export default function TimeLogs() {
           <CardContent className="py-3 flex items-center gap-3">
             <Clock className="h-5 w-5 text-primary" />
             <div>
-              <p className="text-xs text-muted-foreground">Total Hours</p>
-              <p className="text-lg font-semibold">{totalHours.toFixed(1)}</p>
+              <p className="text-xs text-muted-foreground">Logged time</p>
+              <p className="text-lg font-semibold">{durationText(totalMinutes)}</p>
+              <p className="text-xs">Clock time per person, combined: {durationText(clock.covered)}</p>
+              {clock.overlap > 0 && <p className="text-xs text-amber-700">{durationText(clock.overlap)} overlapping time</p>}
+              {clock.excluded > 0 && <p className="text-xs">{clock.excluded} without a usable time range</p>}
             </div>
           </CardContent>
         </Card>
@@ -411,7 +416,7 @@ export default function TimeLogs() {
                   <div className="flex items-center gap-2">
                     {log.type && (log.type === "office" || log.type === "road") && <TaskTypeBadge type={log.type} />}
                     <span className="text-sm font-semibold text-foreground whitespace-nowrap">
-                      {log.totalHours.toFixed(1)} hrs
+                      {durationText(minutesFromHours(log.totalHours))}
                     </span>
                     {log.isBillable && (() => {
                       const isAlreadyBilled = log.source === "legacy" 
@@ -638,15 +643,18 @@ function EditTimeLogDialog({
                 id="edit-duration"
                 type="number"
                 min="0"
-                step="1"
-                inputMode="numeric"
+                step={durationUnit === "minutes" ? "1" : "0.01"}
+                inputMode="decimal"
                 pattern="[0-9]*"
                 value={duration}
                 onChange={(e) => setDuration(e.target.value)}
                 className="flex-1"
                 data-testid="input-edit-time-log-duration"
               />
-              <Select value={durationUnit} onValueChange={(val) => setDurationUnit(val as "minutes" | "hours")}>
+              <Select value={durationUnit} onValueChange={(val) => {
+                  if (duration && val !== durationUnit) setDuration(val === "hours" ? (Number(duration)/60).toFixed(2) : String(minutesFromHours(duration)));
+                  setDurationUnit(val as "minutes" | "hours");
+                }}>
                 <SelectTrigger className="w-20 sm:w-24" data-testid="select-edit-time-log-unit">
                   <SelectValue />
                 </SelectTrigger>

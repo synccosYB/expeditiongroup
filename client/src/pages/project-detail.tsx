@@ -1,3 +1,4 @@
+import { durationText, minutesFromHours } from "@shared/work-duration";
 import { ProjectHierarchy, AddressTasks, familyTasks, type RelatedProject } from "@/components/project-family";
 import { formatAddress } from "@shared/format-address";
 import { useState, useEffect, useRef } from "react";
@@ -170,11 +171,13 @@ const noteFormSchema = z.object({
 }, { message: "Please select an associate", path: ["associateId"] });
 
 const timeLogFormSchema = z.object({
+  linkedTask: z.string().optional(),
+  billable: z.boolean().optional(),
   date: z.string().min(1, "Date is required"),
   taskDescription: z.string().min(1, "Description is required"),
   startTime: z.string().optional(),
   endTime: z.string().optional(),
-  duration: z.string().min(1, "Duration is required"),
+  duration: z.string().refine(value => Number(value) > 0, "Enter a positive duration"),
   durationUnit: z.enum(["minutes", "hours"]).default("hours"),
   type: z.enum(["office", "road"]).default("office"),
   notes: z.string().optional(),
@@ -1578,6 +1581,15 @@ export default function ProjectDetail() {
         ? (durationValue / 60).toFixed(2) 
         : durationValue.toFixed(2);
       
+      if (data.linkedTask) {
+        return apiRequest("POST", "/api/time-entries", {
+          taskId: Number(data.linkedTask), projectId: Number(id),
+          date: parseLocalDate(data.date), startTime: data.startTime || null,
+          endTime: data.endTime || null, isBillable: data.billable === true,
+          totalMinutes: data.durationUnit === "minutes" ? Math.round(durationValue) : minutesFromHours(durationValue),
+          notes: data.taskDescription,
+        });
+      }
       const payload = {
         taskDescription: data.taskDescription,
         startTime: data.startTime,
@@ -3239,7 +3251,7 @@ export default function ProjectDetail() {
         {/* Time Logs Tab */}
         <TabsContent value="time-logs" className="mt-6">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4 mb-4">
-            <h2 className="text-lg font-semibold">Time Logs</h2>
+            <h2 className="text-lg font-semibold">Time Logs · {durationText((project.timeEntries ?? []).reduce((sum, row) => sum + row.totalMinutes, 0) + (project.timeLogs ?? []).reduce((sum, row) => sum + minutesFromHours(row.totalHours), 0))}</h2>
             <div className="flex items-center gap-2 flex-wrap">
               {((project.timeLogs && project.timeLogs.length > 0) || (project.timeEntries && project.timeEntries.length > 0)) && (
                 <Button variant="outline" size="sm" onClick={() => setIsInvoiceDialogOpen(true)} data-testid="button-generate-invoice">
@@ -3271,7 +3283,7 @@ export default function ProjectDetail() {
                             {entry.startTime && entry.endTime && (
                               <span>{formatTimeRange12h(entry.startTime, entry.endTime)}</span>
                             )}
-                            <span className="font-medium text-foreground">{((entry.totalMinutes || 0) / 60).toFixed(1)} hrs</span>
+                            <span className="font-medium text-foreground">{durationText(entry.totalMinutes)}</span>
                             {entry.isBillable && <Badge variant="outline">Billable</Badge>}
                           </div>
                           {entry.notes && <p className="text-xs text-muted-foreground mt-2">{entry.notes}</p>}
@@ -3293,7 +3305,7 @@ export default function ProjectDetail() {
                           {log.startTime && log.endTime && (
                             <span>{formatTimeRange12h(log.startTime, log.endTime)}</span>
                           )}
-                          <span className="font-medium text-foreground">{log.totalHours} hrs</span>
+                          <span className="font-medium text-foreground">{durationText(minutesFromHours(log.totalHours))}</span>
                           <span>{log.user?.firstName || log.user?.email}</span>
                         </div>
                       </div>
@@ -4098,7 +4110,7 @@ export default function ProjectDetail() {
 
       {/* Time Log Dialog - standalone to prevent tab switching */}
       <Dialog open={isTimeLogDialogOpen} onOpenChange={setIsTimeLogDialogOpen}>
-        <DialogContent onCloseAutoFocus={() => {
+        <DialogContent className="max-h-[90dvh] overflow-y-auto" onCloseAutoFocus={() => {
           setEditingTimeLog(null);
           timeLogForm.reset({ date: formatDateForInput(new Date()), type: "office", durationUnit: "minutes", duration: "" });
         }}>
@@ -4114,6 +4126,18 @@ export default function ProjectDetail() {
                 createTimeLogMutation.mutate(data);
               }
             })} className="space-y-4">
+              {!editingTimeLog && projectTasks.length > 0 && (
+                <label className="block text-sm font-medium">Assign time to
+                  <select {...timeLogForm.register("linkedTask")} className="mt-1 w-full rounded-md border bg-background p-2">
+                    <option value="">Project only</option>
+                    {projectTasks.map(t => <option key={t.id} value={t.id}>{t.title}</option>)}
+                  </select>
+                </label>
+              )}
+              {timeLogForm.watch("linkedTask") && <div className="text-sm">
+                <label><input type="checkbox" {...timeLogForm.register("billable")} /> Billable</label>
+                <p>Task time and description may appear in the customer portal.</p>
+              </div>}
               <FormField
                 control={timeLogForm.control}
                 name="date"
@@ -4183,11 +4207,15 @@ export default function ProjectDetail() {
                     <FormLabel>Duration *</FormLabel>
                     <div className="flex gap-2">
                       <FormControl>
-                        <Input type="number" inputMode="numeric" pattern="[0-9]*" placeholder="30" {...field} className="flex-1" data-testid="input-time-log-duration" />
+                        <Input type="number" inputMode="decimal" step={watchedDurationUnit === "hours" ? "0.01" : "1"} placeholder="30" {...field} className="flex-1" data-testid="input-time-log-duration" />
                       </FormControl>
                       <Select
                         value={timeLogForm.watch("durationUnit")}
-                        onValueChange={(value: "minutes" | "hours") => timeLogForm.setValue("durationUnit", value)}
+                        onValueChange={(value: "minutes" | "hours") => {
+                          const old = timeLogForm.getValues("duration");
+                          if (old && value !== watchedDurationUnit) timeLogForm.setValue("duration", value === "hours" ? (Number(old)/60).toFixed(2) : String(minutesFromHours(old)));
+                          timeLogForm.setValue("durationUnit", value);
+                        }}
                       >
                         <SelectTrigger className="w-20 sm:w-24" data-testid="select-time-log-unit">
                           <SelectValue />
@@ -4202,7 +4230,7 @@ export default function ProjectDetail() {
                   </FormItem>
                 )}
               />
-              <FormField
+              {!timeLogForm.watch("linkedTask") && <FormField
                 control={timeLogForm.control}
                 name="type"
                 render={({ field }) => (
@@ -4222,7 +4250,7 @@ export default function ProjectDetail() {
                     <FormMessage />
                   </FormItem>
                 )}
-              />
+              />}
               <div className="flex justify-end gap-4">
                 <Button type="button" variant="outline" onClick={() => setIsTimeLogDialogOpen(false)}>
                   Cancel
