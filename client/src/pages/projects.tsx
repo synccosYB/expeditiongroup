@@ -74,6 +74,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 const projectFormSchema = z.object({
+  isVisibleToClient: z.boolean(),
   parentProjectId: z.number().nullable(),
   clientId: z.number().min(1, "Client is required"),
   name: z.string().min(1, "Name is required"),
@@ -218,6 +219,7 @@ export default function Projects() {
   const defaultFolderPreset = folderPreferences?.templates.find(template => template.id === folderPreferences.templateId);
 
   const blankProject: ProjectFormData = {
+      isVisibleToClient: false,
       parentProjectId: null,
       clientId: 0,
       name: "",
@@ -432,6 +434,7 @@ export default function Projects() {
       setEditingProject(project);
       form.reset({
         clientId: project.clientId,
+        isVisibleToClient: project.isVisibleToClient === true,
         parentProjectId: project.parentProjectId ?? null,
         name: project.name,
         description: project.description || "",
@@ -533,6 +536,7 @@ export default function Projects() {
                         onValueChange={(value) => {
                           field.onChange(parseInt(value));
                           form.setValue("parentProjectId", null);
+                          form.setValue("isVisibleToClient", false);
                         }}
                         value={field.value ? field.value.toString() : ""}
                       >
@@ -553,6 +557,12 @@ export default function Projects() {
                     </FormItem>
                   )}
                 />
+                <label className="flex items-start gap-2 text-sm">
+                  <input className="mt-1" type="checkbox" {...form.register("isVisibleToClient")} />
+                  <span>Show this project in the customer portal
+                    <small className="block text-muted-foreground">Each address is shared separately. Tasks follow the customer’s portal permissions.</small>
+                  </span>
+                </label>
                 <FormField
                   control={form.control}
                   name="parentProjectId"
@@ -943,7 +953,7 @@ export default function Projects() {
               handleOpenDialog();
               form.reset({ ...blankProject, clientId: project.clientId, parentProjectId: project.id });
             }}>Add sub-project</Button>}
-            <dl><dt>Address</dt><dd>{formatAddress(project) || "—"}</dd><dt>Client</dt><dd>{project.client?.name ?? "—"}</dd><dt>Stage</dt><dd><StatusBadge status={project.status} type="project" /></dd><dt>Started</dt><dd>{project.startDate ? formatLocalDate(project.startDate) : "—"}</dd><dt>County</dt><dd>{project.county ?? "—"}</dd></dl>{project.description && <p className="text-sm text-muted-foreground">{project.description}</p>}<Button variant="outline" onClick={()=>handleOpenDialog(project)}>Edit project</Button></>}
+            <dl><dt>Customer portal</dt><dd>{project.isVisibleToClient ? "Shared" : "Private"}</dd><dt>Address</dt><dd>{formatAddress(project) || "—"}</dd><dt>Client</dt><dd>{project.client?.name ?? "—"}</dd><dt>Stage</dt><dd><StatusBadge status={project.status} type="project" /></dd><dt>Started</dt><dd>{project.startDate ? formatLocalDate(project.startDate) : "—"}</dd><dt>County</dt><dd>{project.county ?? "—"}</dd></dl>{project.description && <p className="text-sm text-muted-foreground">{project.description}</p>}<Button variant="outline" onClick={()=>handleOpenDialog(project)}>Edit project</Button></>}
           actions={project=>                  <DropdownMenu>
                     <DropdownMenuTrigger asChild>
                       <Button size="icon" variant="ghost" data-testid={`button-project-menu-${project.id}`}>

@@ -1,3 +1,4 @@
+import { matchesAddress } from "@shared/format-address";
 import { buildTaskHierarchy } from "@/lib/task-hierarchy";
 import { useWorkspacePage, WorkspacePagination } from "@/components/workspace-pagination";
 import { useState, useEffect, useMemo } from "react";
@@ -1163,6 +1164,7 @@ export default function Tasks() {
 
   const filteredTasks = useMemo(() => tasks?.filter(Boolean).filter((task) => {
     const matchesSearch =
+      (task.project && matchesAddress(task.project, searchQuery)) ||
       task.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
       task.project?.name?.toLowerCase().includes(searchQuery.toLowerCase()) ||
       task.description?.toLowerCase().includes(searchQuery.toLowerCase());

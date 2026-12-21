@@ -1,3 +1,4 @@
+import { ProjectHierarchy, AddressTasks, familyTasks, type RelatedProject } from "@/components/project-family";
 import { formatAddress } from "@shared/format-address";
 import { useEffect, useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
@@ -60,6 +61,7 @@ type TaskWithRelations = Task & {
 };
 
 type ProjectWithRelations = Project & {
+  family?: RelatedProject[];
   client: Client;
   tasks: TaskWithRelations[];
   notes: (Note & { user: User })[];
@@ -191,6 +193,7 @@ export default function ClientProjectDetail() {
 
   const { data: project, isLoading } = useQuery<ProjectWithRelations>({
     queryKey: ["/api/client/projects", id],
+    staleTime: 0,
     enabled: !!id,
   });
 
@@ -440,12 +443,13 @@ export default function ClientProjectDetail() {
         </Card>
       </div>
 
-      <Tabs className="print:hidden" defaultValue={portalSettings?.showMilestones ? "tasks" : portalSettings?.showDocuments ? "documents" : portalSettings?.showMessages ? "messages" : portalSettings?.showTimeline ? "timeline" : "tasks"}>
+      <ProjectHierarchy project={project} />
+      <Tabs key={String(portalSettings?.id)} className="print:hidden" defaultValue={portalSettings?.showMilestones ? "tasks" : portalSettings?.showDocuments ? "documents" : portalSettings?.showMessages ? "messages" : portalSettings?.showTimeline ? "timeline" : "tasks"}>
         <TabsList>
           {portalSettings?.showMilestones && (
             <TabsTrigger value="tasks" className="gap-2" data-testid="tab-tasks">
               <ClipboardList className="h-4 w-4" />
-              Tasks ({project.tasks?.length || 0})
+              Tasks ({(project.tasks?.length || 0) + familyTasks(project).length})
             </TabsTrigger>
           )}
           {portalSettings?.showDocuments && (
@@ -473,6 +477,7 @@ export default function ClientProjectDetail() {
         </TabsList>
 
         <TabsContent value="tasks" className="mt-6">
+          <AddressTasks project={project} />
           {activeTasks.length > 0 ? (
             <div className="space-y-4">
               {activeTasks.map((task) => (
@@ -484,12 +489,12 @@ export default function ClientProjectDetail() {
                 />
               ))}
             </div>
-          ) : (
+          ) : familyTasks(project).length && !archivedTasks.length ? null : (
             <Card>
               <CardContent className="p-0">
                 <EmptyState
                   icon={ClipboardList}
-                  title="No open tasks"
+                  title={familyTasks(project).length ? "No open tasks directly on the parent" : "No open tasks"}
                   description={archivedTasks.length > 0 ? "All tasks are completed. View archived tasks below." : "Tasks will appear here as they are created"}
                 />
               </CardContent>
