@@ -1,3 +1,4 @@
+import { useWorkspacePage, WorkspacePagination } from "@/components/workspace-pagination";
 import { useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -111,6 +112,7 @@ export default function ActivityLogs() {
     (parseLocalDateFromISO(b.date)?.getTime() || 0) - (parseLocalDateFromISO(a.date)?.getTime() || 0)
   );
 
+  const paging = useWorkspacePage(sortedLogs, 8, searchQuery);
   const getUserName = (log: DailyActivityLog) => {
     if (log.user?.firstName && log.user?.lastName) {
       return `${log.user.firstName} ${log.user.lastName}`;
@@ -164,7 +166,8 @@ export default function ActivityLogs() {
         </Card>
       ) : (
         <div className="space-y-4">
-          {sortedLogs.map((log) => (
+          <WorkspacePagination {...paging} />
+          {paging.items.map((log) => (
             <Card key={log.id} data-testid={`activity-log-item-${log.id}`}>
               <CardHeader className="pb-2">
                 <div className="flex items-start justify-between gap-4">
