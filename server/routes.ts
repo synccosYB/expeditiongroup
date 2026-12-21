@@ -1,3 +1,4 @@
+import { checkWorkTime, TimeConflictError } from "./time-conflicts";
 import { inArray } from "drizzle-orm";
 import { getLastLogins, getProjectFolderPreferences, saveProjectFolderPreference, FolderPreferenceError } from "./user-preferences";
 import { defaultFolderPreferenceSchema, folderNamesSchema, projectFolderPreferencesKey } from "@shared/project-folder-defaults";
@@ -1406,6 +1407,23 @@ export async function registerRoutes(
     }
   });
 
+  app.post("/api/time-conflicts", isAuthenticated, async (req: any, res) => {
+    try {
+      const user = await storage.getUser(req.session.userId!);
+      if (user?.role !== "admin" && user?.role !== "super_admin") return res.sendStatus(403);
+      const input = z.object({
+        date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).pipe(z.coerce.date()),
+        startTime: z.string(), endTime: z.string(),
+        edit: z.object({ source: z.enum(["log","entry"]), id: z.number().int().positive() }).optional(),
+      }).parse(req.body);
+      res.set("Cache-Control", "no-store").json({ conflicts: await checkWorkTime(db, user.id, input, input.edit) });
+    } catch (error) {
+      if (error instanceof TimeConflictError) return res.status(error.status).json({ message: error.message });
+      if (error instanceof ZodError) return res.status(400).json({ message: "Check the date and time." });
+      res.status(500).json({ message: "Unable to check the schedule. Try again." });
+    }
+  });
+
   app.get("/api/time-logs", isAuthenticated, async (req: any, res) => {
     try {
       const user = await storage.getUser(req.session.userId!);
@@ -1427,10 +1445,11 @@ export async function registerRoutes(
         return res.status(403).json({ message: "Forbidden" });
       }
       const userId = req.session.userId!;
-      const parsed = insertTimeLogSchema.parse({ ...req.body, userId });
+      const parsed = insertTimeLogSchema.omit({ invoiceId: true }).parse({ ...req.body, userId });
       const timeLog = await storage.createTimeLog(parsed);
       res.status(201).json(timeLog);
     } catch (error) {
+      if (error instanceof TimeConflictError) return res.status(error.status).json({ message: error.message, conflicts: error.conflicts });
       if (error instanceof ZodError) {
         return res.status(400).json({ message: "Invalid input", errors: error.errors });
       }
@@ -1445,7 +1464,7 @@ export async function registerRoutes(
       if (user?.role !== "admin" && user?.role !== "super_admin") {
         return res.status(403).json({ message: "Forbidden" });
       }
-      const updateTimeLogSchema = insertTimeLogSchema.partial();
+      const updateTimeLogSchema = insertTimeLogSchema.omit({ userId: true, projectId: true, invoiceId: true }).partial();
       const parsed = updateTimeLogSchema.parse(req.body);
       const timeLog = await storage.updateTimeLog(parseInt(req.params.id), parsed);
       if (!timeLog) {
@@ -1453,6 +1472,7 @@ export async function registerRoutes(
       }
       res.json(timeLog);
     } catch (error) {
+      if (error instanceof TimeConflictError) return res.status(error.status).json({ message: error.message, conflicts: error.conflicts });
       if (error instanceof ZodError) {
         return res.status(400).json({ message: "Invalid input", errors: error.errors });
       }
@@ -1839,7 +1859,7 @@ export async function registerRoutes(
         return res.status(403).json({ message: "Forbidden" });
       }
       const userId = req.session.userId!;
-      const parsed = insertTimeEntrySchema.parse({ ...req.body, userId });
+      const parsed = insertTimeEntrySchema.omit({ invoiceId: true }).parse({ ...req.body, userId });
       const task = await storage.getTask(parsed.taskId);
       if (!task || task.projectId !== parsed.projectId || !Number.isInteger(parsed.totalMinutes) || parsed.totalMinutes <= 0) {
         return res.status(400).json({ message: "Choose a task on this project and enter positive whole minutes." });
@@ -1847,6 +1867,7 @@ export async function registerRoutes(
       const timeEntry = await storage.createTimeEntry(parsed);
       res.status(201).json(timeEntry);
     } catch (error) {
+      if (error instanceof TimeConflictError) return res.status(error.status).json({ message: error.message, conflicts: error.conflicts });
       if (error instanceof ZodError) {
         return res.status(400).json({ message: "Invalid input", errors: error.errors });
       }
@@ -1871,6 +1892,7 @@ export async function registerRoutes(
       }
       res.json(timeEntry);
     } catch (error) {
+      if (error instanceof TimeConflictError) return res.status(error.status).json({ message: error.message, conflicts: error.conflicts });
       if (error instanceof ZodError) {
         return res.status(400).json({ message: "Invalid input", errors: error.errors });
       }

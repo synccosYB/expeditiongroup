@@ -1,3 +1,4 @@
+import { useTimeConflicts, timeSaveError } from "@/components/time-conflicts";
 import { useState, useEffect } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link } from "wouter";
@@ -169,6 +170,7 @@ export function CalendarTaskDialog({ event, isOpen, onClose }: CalendarTaskDialo
 
   const watchedStartTime = timeLogForm.watch("startTime");
   const watchedEndTime = timeLogForm.watch("endTime");
+  const schedule = useTimeConflicts(isOpen && activeTab === "timelog", timeLogForm.watch("date"), watchedStartTime, watchedEndTime);
 
   useEffect(() => {
     if (watchedStartTime && watchedEndTime) {
@@ -237,8 +239,8 @@ export function CalendarTaskDialog({ event, isOpen, onClose }: CalendarTaskDialo
       toast({ title: "Time entry logged successfully" });
       timeLogForm.reset({ date: format(new Date(), "yyyy-MM-dd"), isBillable: true });
     },
-    onError: () => {
-      toast({ title: "Error", description: "Failed to log time entry", variant: "destructive" });
+    onError: (error) => {
+      toast({ title: "Error", description: timeSaveError(error), variant: "destructive" });
     },
   });
 
@@ -561,7 +563,7 @@ export function CalendarTaskDialog({ event, isOpen, onClose }: CalendarTaskDialo
               <div className="space-y-4">
                 <h4 className="text-sm font-medium">Log Time</h4>
                 <Form {...timeLogForm}>
-                  <form onSubmit={timeLogForm.handleSubmit(onSubmitTimeEntry)} className="space-y-4">
+                  <form onSubmit={timeLogForm.handleSubmit(data => { if (!schedule.blocked) onSubmitTimeEntry(data); })} className="space-y-4">
                     <div className="grid grid-cols-2 gap-4">
                       <FormField
                         control={timeLogForm.control}
@@ -658,7 +660,8 @@ export function CalendarTaskDialog({ event, isOpen, onClose }: CalendarTaskDialo
                       )}
                     />
 
-                    <Button type="submit" disabled={createTimeEntryMutation.isPending} data-testid="button-log-time">
+                    {schedule.notice}
+                    <Button type="submit" disabled={schedule.blocked || createTimeEntryMutation.isPending} data-testid="button-log-time">
                       <Clock className="h-4 w-4 mr-2" />
                       Log Time
                     </Button>

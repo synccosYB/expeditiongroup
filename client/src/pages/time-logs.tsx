@@ -1,3 +1,4 @@
+import { useTimeConflicts, timeSaveError } from "@/components/time-conflicts";
 import { latestWorkFirst, overlapIds, timeProjectLabel, clockSummary, durationText, minutesFromHours } from "@shared/work-duration";
 import { useWorkspacePage, WorkspacePagination } from "@/components/workspace-pagination";
 import { useState, useEffect } from "react";
@@ -138,8 +139,8 @@ export default function TimeLogs() {
       setEditingLog(null);
       toast({ title: "Time log updated successfully" });
     },
-    onError: () => {
-      toast({ title: "Failed to update time log", variant: "destructive" });
+    onError: (error) => {
+      toast({ title: "Failed to update time log", description: timeSaveError(error), variant: "destructive" });
     },
   });
 
@@ -152,8 +153,8 @@ export default function TimeLogs() {
       setEditingLog(null);
       toast({ title: "Time entry updated successfully" });
     },
-    onError: () => {
-      toast({ title: "Failed to update time entry", variant: "destructive" });
+    onError: (error) => {
+      toast({ title: "Failed to update time entry", description: timeSaveError(error), variant: "destructive" });
     },
   });
 
@@ -523,6 +524,7 @@ function EditTimeLogDialog({
   const [isBillable, setIsBillable] = useState(true);
 
   const isLegacy = log?.source === "legacy";
+  const schedule = useTimeConflicts(!!log, date, startTime, endTime, log ? { source: isLegacy ? "log" : "entry", id: log.originalId } : undefined);
 
   useEffect(() => {
     if (!startTime || !endTime) return;
@@ -562,8 +564,10 @@ function EditTimeLogDialog({
     }
   };
 
+  useEffect(() => { if (log) handleOpen(); }, [log]);
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    if (schedule.blocked) return;
     const durationValue = parseFloat(duration) || 0;
     const totalHours = durationUnit === "minutes" 
       ? (durationValue / 60).toFixed(2) 
@@ -596,7 +600,7 @@ function EditTimeLogDialog({
       if (open) handleOpen();
       else onClose();
     }}>
-      <DialogContent className="max-w-md" data-testid="dialog-edit-time-log">
+      <DialogContent className="max-w-md max-h-[90dvh] overflow-y-auto" data-testid="dialog-edit-time-log">
         <DialogHeader>
           <DialogTitle>Edit Time Log</DialogTitle>
           <DialogDescription className="sr-only">Edit time log entry details</DialogDescription>
@@ -729,11 +733,12 @@ function EditTimeLogDialog({
             </div>
           )}
 
+          {schedule.notice}
           <div className="flex justify-end gap-2 pt-4">
             <Button type="button" variant="outline" onClick={onClose} data-testid="button-cancel-edit-time-log">
               Cancel
             </Button>
-            <Button type="submit" disabled={isPending} data-testid="button-save-edit-time-log">
+            <Button type="submit" disabled={schedule.blocked || isPending} data-testid="button-save-edit-time-log">
               {isPending ? "Saving..." : "Save Changes"}
             </Button>
           </div>

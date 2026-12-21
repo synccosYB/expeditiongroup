@@ -1,3 +1,4 @@
+import { useTimeConflicts, timeSaveError } from "@/components/time-conflicts";
 import { latestWorkFirst } from "@shared/work-duration";
 import { matchesAddress } from "@shared/format-address";
 import { buildTaskHierarchy } from "@/lib/task-hierarchy";
@@ -264,6 +265,7 @@ function TaskDetailDialog({
 
   const watchedDetailStartTime = detailTimeLogForm.watch("startTime");
   const watchedDetailEndTime = detailTimeLogForm.watch("endTime");
+  const detailSchedule = useTimeConflicts(isOpen && activeTab === "timelog", detailTimeLogForm.watch("date"), watchedDetailStartTime, watchedDetailEndTime);
 
   useEffect(() => {
     if (watchedDetailStartTime && watchedDetailEndTime) {
@@ -323,8 +325,8 @@ function TaskDetailDialog({
       toast({ title: "Time entry logged successfully" });
       detailTimeLogForm.reset({ date: format(new Date(), "yyyy-MM-dd"), isBillable: true });
     },
-    onError: () => {
-      toast({ title: "Error", description: "Failed to log time entry", variant: "destructive" });
+    onError: (error) => {
+      toast({ title: "Error", description: timeSaveError(error), variant: "destructive" });
     },
   });
 
@@ -707,7 +709,7 @@ function TaskDetailDialog({
             <div className="space-y-4">
               <h4 className="text-sm font-medium">Log Time</h4>
               <Form {...detailTimeLogForm}>
-                <form onSubmit={detailTimeLogForm.handleSubmit(onSubmitDetailTimeEntry)} className="space-y-4">
+                <form onSubmit={detailTimeLogForm.handleSubmit(data => { if (!detailSchedule.blocked) onSubmitDetailTimeEntry(data); })} className="space-y-4">
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     <FormField
                       control={detailTimeLogForm.control}
@@ -804,7 +806,8 @@ function TaskDetailDialog({
                     )}
                   />
 
-                  <Button type="submit" disabled={createDetailTimeEntryMutation.isPending} data-testid="button-detail-log-time">
+                  {detailSchedule.notice}
+                  <Button type="submit" disabled={detailSchedule.blocked || createDetailTimeEntryMutation.isPending} data-testid="button-detail-log-time">
                     <Clock className="h-4 w-4 mr-2" />
                     Log Time
                   </Button>
@@ -1055,6 +1058,7 @@ export default function Tasks() {
 
   const watchedStartTime = timeLogForm.watch("startTime");
   const watchedEndTime = timeLogForm.watch("endTime");
+  const schedule = useTimeConflicts(isTimeLogDialogOpen, timeLogForm.watch("date"), watchedStartTime, watchedEndTime);
 
   useEffect(() => {
     if (watchedStartTime && watchedEndTime) {
@@ -1130,7 +1134,7 @@ export default function Tasks() {
         setTimeout(() => { setLocation("/auth"); }, 500);
         return;
       }
-      toast({ title: "Error", description: "Failed to log time entry", variant: "destructive" });
+      toast({ title: "Error", description: timeSaveError(error), variant: "destructive" });
     },
   });
 
@@ -1341,7 +1345,7 @@ export default function Tasks() {
             </div>
           )}
           <Form {...timeLogForm}>
-            <form onSubmit={timeLogForm.handleSubmit(onSubmitTimeEntry)} className="space-y-4">
+            <form onSubmit={timeLogForm.handleSubmit(data => { if (!schedule.blocked) onSubmitTimeEntry(data); })} className="space-y-4">
               <FormField
                 control={timeLogForm.control}
                 name="date"
@@ -1434,10 +1438,11 @@ export default function Tasks() {
                   </FormItem>
                 )}
               />
+              {schedule.notice}
               <Button 
                 type="submit" 
                 className="w-full" 
-                disabled={createTimeEntryMutation.isPending}
+                disabled={schedule.blocked || createTimeEntryMutation.isPending}
                 data-testid="button-submit-time-entry"
               >
                 {createTimeEntryMutation.isPending ? "Logging..." : "Log Time"}

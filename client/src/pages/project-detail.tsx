@@ -1,3 +1,4 @@
+import { useTimeConflicts, timeSaveError } from "@/components/time-conflicts";
 import { latestWorkFirst, durationText, minutesFromHours } from "@shared/work-duration";
 import { ProjectHierarchy, AddressTasks, familyTasks, type RelatedProject } from "@/components/project-family";
 import { formatAddress } from "@shared/format-address";
@@ -1290,6 +1291,7 @@ export default function ProjectDetail() {
 
   const watchedStartTime = timeLogForm.watch("startTime");
   const watchedEndTime = timeLogForm.watch("endTime");
+  const schedule = useTimeConflicts(isTimeLogDialogOpen, timeLogForm.watch("date"), watchedStartTime, watchedEndTime, editingTimeLog ? { source: "log", id: editingTimeLog.id } : undefined);
   const watchedDurationUnit = timeLogForm.watch("durationUnit");
 
   useEffect(() => {
@@ -1619,7 +1621,7 @@ export default function ProjectDetail() {
         setTimeout(() => { setLocation("/auth"); }, 500);
         return;
       }
-      toast({ title: "Error", description: "Failed to add time log", variant: "destructive" });
+      toast({ title: "Error", description: timeSaveError(error), variant: "destructive" });
     },
   });
 
@@ -1657,7 +1659,7 @@ export default function ProjectDetail() {
         setTimeout(() => { setLocation("/auth"); }, 500);
         return;
       }
-      toast({ title: "Error", description: "Failed to update time log", variant: "destructive" });
+      toast({ title: "Error", description: timeSaveError(error), variant: "destructive" });
     },
   });
 
@@ -4126,6 +4128,7 @@ export default function ProjectDetail() {
           </DialogHeader>
           <Form {...timeLogForm}>
             <form onSubmit={timeLogForm.handleSubmit((data) => {
+              if (schedule.blocked) return;
               if (editingTimeLog) {
                 updateTimeLogMutation.mutate({ ...data, id: editingTimeLog.id });
               } else {
@@ -4257,11 +4260,12 @@ export default function ProjectDetail() {
                   </FormItem>
                 )}
               />}
+              {schedule.notice}
               <div className="flex justify-end gap-4">
                 <Button type="button" variant="outline" onClick={() => setIsTimeLogDialogOpen(false)}>
                   Cancel
                 </Button>
-                <Button type="submit" disabled={createTimeLogMutation.isPending || updateTimeLogMutation.isPending} data-testid="button-save-time-log">
+                <Button type="submit" disabled={schedule.blocked || createTimeLogMutation.isPending || updateTimeLogMutation.isPending} data-testid="button-save-time-log">
                   {(createTimeLogMutation.isPending || updateTimeLogMutation.isPending) ? "Saving..." : (editingTimeLog ? "Update" : "Log Time")}
                 </Button>
               </div>
