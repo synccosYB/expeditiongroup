@@ -2048,7 +2048,10 @@ export default function ProjectDetail() {
     );
   }
 
-  const projectTasks = project.tasks || [];
+  const staffById = new Map(adminUsers?.map(person => [person.id, person]));
+  const projectTasks = (project.tasks ?? []).map(task => ({
+    ...task, assignee: task.assigneeId ? staffById.get(task.assigneeId) ?? task.assignee : undefined,
+  }));
   const hierarchicalTasks = buildTaskHierarchy(projectTasks);
   const parentTasks = projectTasks.filter(task => !task.parentTaskId);
   const { activeTasks, archivedTasks, archivedCount } = groupProjectTasks(projectTasks);
@@ -2265,7 +2268,7 @@ export default function ProjectDetail() {
               <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto">
                 <DialogHeader>
                   <DialogTitle>{editingTask ? "Edit Task" : "Add New Task"}</DialogTitle>
-                  <DialogDescription className="sr-only">{editingTask ? "Edit task details" : "Create a new task for this project"}</DialogDescription>
+                  <DialogDescription>Project P-{project.id} · {project.name || project.address}</DialogDescription>
                 </DialogHeader>
                 <Form {...taskForm}>
                   <form onSubmit={taskForm.handleSubmit(onTaskSubmit)} className="space-y-4">
@@ -2426,18 +2429,19 @@ export default function ProjectDetail() {
                       name="assigneeId"
                       render={({ field }) => (
                         <FormItem>
-                          <FormLabel>Assigned To</FormLabel>
+                          <FormLabel>Assigned employee</FormLabel>
                           <Select
                             onValueChange={(val) => field.onChange(val === "__none__" ? null : val)}
                             value={field.value || "__none__"}
                           >
                             <FormControl>
                               <SelectTrigger data-testid="select-task-assignee">
-                                <SelectValue placeholder="Unassigned" />
+                                <SelectValue placeholder={field.value ? "Loading employee…" : "No employee selected"} />
                               </SelectTrigger>
                             </FormControl>
                             <SelectContent>
-                              <SelectItem value="__none__">Unassigned</SelectItem>
+                              <SelectItem value="__none__">No employee selected</SelectItem>
+                              {field.value && adminUsers && !staffById.has(field.value) && <SelectItem value={field.value} disabled>Assigned employee unavailable</SelectItem>}
                               {adminUsers?.map((u) => (
                                 <SelectItem key={u.id} value={u.id}>
                                   {u.firstName || u.email}
