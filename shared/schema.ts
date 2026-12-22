@@ -168,10 +168,12 @@ export const clients = pgTable("clients", {
 
 // Projects table (central object - also called Jobs)
 export const projects = pgTable("projects", {
+  // Drizzle checks the first selected column for missing LEFT JOIN rows.
+  // Keep the non-null key first so root projects survive invoice joins.
+  id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
   parentProjectId: integer("parent_project_id"),
   // Only top-level rows expose a target for the composite foreign key.
   rootProjectId: integer("root_project_id").generatedAlwaysAs(sql`CASE WHEN parent_project_id IS NULL THEN id END`),
-  id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
   clientId: integer("client_id").notNull().references(() => clients.id, { onDelete: "cascade" }),
   name: varchar("name", { length: 255 }).notNull(),
   description: text("description"),
