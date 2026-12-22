@@ -456,7 +456,7 @@ export default function InvoiceDetail() {
                   )}
                 </>
               ) : (
-                <span className="text-sm text-muted-foreground italic" data-testid="text-project-deleted">Deleted project</span>
+                <span className="text-sm text-muted-foreground italic" data-testid="text-project-unavailable">Project #{invoice.projectId} unavailable</span>
               )}
             </div>
           )}
