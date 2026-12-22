@@ -211,7 +211,7 @@ export default function ClientInvoiceDetail() {
             </CardContent>
           </Card>
 
-          <Card>
+          {invoice.project && (<Card>
             <CardHeader className="pb-2">
               <CardTitle className="text-base flex items-center gap-2">
                 <FileText className="h-4 w-4" />
@@ -232,7 +232,7 @@ export default function ClientInvoiceDetail() {
                 </Badge>
               )}
             </CardContent>
-          </Card>
+          </Card>)}
 
           <Card>
             <CardHeader className="pb-2">

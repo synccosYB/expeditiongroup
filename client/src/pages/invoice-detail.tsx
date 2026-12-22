@@ -69,6 +69,7 @@ type PaymentWithDeposit = Payment & {
 };
 
 interface InvoiceWithRelations extends Invoice {
+  portalAccess?: { mode: "share" | "hide" | "default"; visible: boolean; available: boolean };
   project?: Project;
   client?: Client;
   items?: InvoiceItem[];
@@ -133,6 +134,20 @@ export default function InvoiceDetail() {
   const { data: invoice, isLoading } = useQuery<InvoiceWithRelations>({
     queryKey: ["/api/invoices", invoiceId],
     enabled: !!invoiceId,
+  });
+
+  const portalChange = useMutation({
+    mutationFn: async (mode: string) => {
+      if (!invoice) throw new Error("Invoice unavailable");
+      await apiRequest("PUT", `/api/invoices/${invoiceId}/portal-access`, {
+        mode, clientId: invoice.clientId, projectId: invoice.projectId, invoiceNumber: invoice.invoiceNumber
+      });
+    },
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({queryKey: ["/api/invoices", invoiceId]});
+      toast({title: "Invoice portal access updated"});
+    },
+    onError: error => toast({title: "Could not update access", description: apiErrorMessage(error), variant: "destructive"}),
   });
 
   const { data: invoicePayments } = useQuery<PaymentWithDeposit[]>({
@@ -244,7 +259,20 @@ export default function InvoiceDetail() {
             <h1 className="text-2xl font-semibold text-foreground" data-testid="text-invoice-number">
               {invoice.invoiceNumber}
             </h1>
-            <p className="text-sm text-muted-foreground">Invoice</p>
+            {invoice.portalAccess && (
+              <label className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                Portal · {invoice.portalAccess.visible ? "Visible" : "Hidden"}
+                {invoice.portalAccess.available && (
+                  <select aria-label="Invoice portal access" className="rounded border bg-background px-1 py-1"
+                    value={invoice.portalAccess.mode} disabled={portalChange.isPending}
+                    onChange={event => portalChange.mutate(event.target.value)}>
+                    <option value="default">Default access</option>
+                    <option value="share">Share invoice only</option>
+                    <option value="hide">Hide invoice</option>
+                  </select>
+                )}
+              </label>
+            )}
           </div>
         </div>
         <div className="flex items-center gap-2 flex-wrap">
