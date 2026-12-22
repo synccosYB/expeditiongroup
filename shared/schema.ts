@@ -1829,3 +1829,12 @@ export type InsertJournalEntry = typeof journalEntries.$inferInsert;
 export type JournalEntry = typeof journalEntries.$inferSelect;
 export type InsertJournalEntryLine = Omit<typeof journalEntryLines.$inferInsert, "journalEntryId">;
 export type JournalEntryLine = typeof journalEntryLines.$inferSelect;
+
+export const invoicePortalAccess = pgTable("invoice_portal_access", {
+  invoiceId: integer("invoice_id").primaryKey().references(() => invoices.id, { onDelete: "cascade" }),
+  clientId: integer("client_id").notNull().references(() => clients.id),
+  projectId: integer("project_id"),
+  allowed: boolean("allowed").notNull(),
+  changedBy: varchar("changed_by").notNull(),
+  changedAt: timestamp("changed_at", {withTimezone:true}).notNull().defaultNow(),
+});

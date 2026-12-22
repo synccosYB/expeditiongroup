@@ -1,3 +1,5 @@
+import { invoiceAccess, portalInvoice } from "./invoice-portal";
+import { invoicePortalAccess } from "@shared/schema";
 import { checkWorkTime, TimeConflictError } from "./time-conflicts";
 import { inArray } from "drizzle-orm";
 import { getLastLogins, getProjectFolderPreferences, saveProjectFolderPreference, FolderPreferenceError } from "./user-preferences";
@@ -273,9 +275,58 @@ export async function registerRoutes(
     console.log('[Data Fix] Corrected bill #2 balance after orphaned payment cleanup');
   }).catch((err: any) => console.log('[Data Fix] Bill balance fix skipped:', err?.message));
 
-  db.execute(sql`UPDATE invoices SET is_visible_to_client = true WHERE is_visible_to_client = false`)
-    .then(() => console.log('[Data Fix] Set all existing invoices to visible for clients'))
-    .catch((err: any) => console.log('[Data Fix] Invoice visibility fix skipped:', err?.message));
+  await db.execute(sql`CREATE TABLE IF NOT EXISTS invoice_portal_access (
+    invoice_id integer PRIMARY KEY REFERENCES invoices(id) ON DELETE CASCADE,
+    client_id integer NOT NULL REFERENCES clients(id),
+    project_id integer,
+    allowed boolean NOT NULL,
+    changed_by varchar NOT NULL,
+    changed_at timestamptz NOT NULL DEFAULT now()
+  )`);
+
+  async function portalDecisions(clientId: number) {
+    const decisions = await db.select().from(invoicePortalAccess)
+      .where(eq(invoicePortalAccess.clientId, clientId));
+    return new Map(decisions.map(d => [d.invoiceId, d] as const));
+  }
+
+  async function sharedInvoices(clientId: number) {
+    const [bills, decisions] = await Promise.all([
+      storage.getInvoicesByClientId(clientId), portalDecisions(clientId)
+    ]);
+    return bills.filter(bill => invoiceAccess(bill, clientId, true, decisions.get(bill.id)).visible);
+  }
+
+  async function staffAccess(bill: NonNullable<Awaited<ReturnType<typeof storage.getInvoice>>>) {
+    if (!bill.clientId) return { visible: false, available: false, mode: "default" };
+    const settings = await storage.getClientPortalSettings(bill.clientId);
+    const decisions = await portalDecisions(bill.clientId);
+    return invoiceAccess(bill, bill.clientId, !!settings?.showInvoices, decisions.get(bill.id));
+  }
+
+  app.put("/api/invoices/:id/portal-access", isAuthenticated, async (req: any, res, next) => {
+    try {
+      const user = await storage.getUser(req.session.userId!);
+      if (user?.role !== "admin" && user?.role !== "super_admin") return res.sendStatus(403);
+      const mode = req.body?.mode;
+      if (!["share", "hide", "default"].includes(mode)) return res.sendStatus(400);
+      const bill = await storage.getInvoice(Number(req.params.id));
+      if (!bill?.clientId) return res.sendStatus(404);
+      if (bill.clientId !== req.body.clientId || bill.projectId !== req.body.projectId ||
+          bill.invoiceNumber !== req.body.invoiceNumber || (mode === "share" && !(await staffAccess(bill)).available)) {
+        return res.status(409).json({message: "Check the invoice, client and portal settings before sharing."});
+      }
+      if (mode === "default") {
+        await db.delete(invoicePortalAccess).where(eq(invoicePortalAccess.invoiceId, bill.id));
+      } else {
+        const fields = { clientId: bill.clientId, projectId: bill.projectId, allowed: mode === "share",
+          changedBy: user.id, changedAt: new Date() };
+        await db.insert(invoicePortalAccess).values({ invoiceId: bill.id, ...fields })
+          .onConflictDoUpdate({target: invoicePortalAccess.invoiceId, set: fields});
+      }
+      res.json(await staffAccess(bill));
+    } catch (error) { next(error); }
+  });
 
   db.execute(sql`
     INSERT INTO accounts (code, name, description, account_type, account_subtype, is_active)
@@ -1735,12 +1786,10 @@ export async function registerRoutes(
       if (!settings?.showInvoices) {
         return res.json([]);
       }
-      const allInvoices = await storage.getInvoicesByClientId(user.clientId);
-      const visibleIds = new Set((await storage.getProjectsByClientId(user.clientId)).filter(p => p.isVisibleToClient).map(p => p.id));
-      const visibleInvoices = allInvoices.filter(inv => inv.isVisibleToClient && (!inv.projectId || visibleIds.has(inv.projectId)));
+      const visibleInvoices = await sharedInvoices(user.clientId);
       const amounts = await getInvoiceAmounts(db, visibleInvoices.filter((invoice) => invoice.status === "sent"));
       res.json(visibleInvoices.map((invoice) => ({
-        ...invoice, remainingBalance: (amounts.get(invoice.id)?.balanceCents ?? 0) / 100,
+        ...portalInvoice(invoice, !!settings.showProjects), remainingBalance: (amounts.get(invoice.id)?.balanceCents ?? 0) / 100,
       })));
     } catch (error) {
       console.error("Error fetching client invoices:", error);
@@ -1762,10 +1811,10 @@ export async function registerRoutes(
       const invoiceId = parseInt(req.params.id);
       // getInvoice returns invoice with project, client, and items included
       const invoice = await storage.getInvoice(invoiceId);
-      if (!invoice || invoice.clientId !== user.clientId || !invoice.isVisibleToClient || (invoice.projectId && (!invoice.project?.isVisibleToClient || invoice.project.clientId !== user.clientId))) {
+      if (!invoice || !invoiceAccess(invoice, user.clientId, true, (await portalDecisions(user.clientId)).get(invoice.id)).visible) {
         return res.status(404).json({ message: "Invoice not found" });
       }
-      res.json(invoice);
+      res.json(portalInvoice(invoice, !!settings.showProjects));
     } catch (error) {
       console.error("Error fetching client invoice:", error);
       res.status(500).json({ message: "Failed to fetch invoice" });
@@ -1787,7 +1836,7 @@ export async function registerRoutes(
         return res.status(400).json({ message: "Invalid invoice ID" });
       }
       const invoice = await storage.getInvoice(invoiceId);
-      if (!invoice || invoice.clientId !== user.clientId || !invoice.isVisibleToClient || (invoice.projectId && (!invoice.project?.isVisibleToClient || invoice.project.clientId !== user.clientId))) {
+      if (!invoice || !invoiceAccess(invoice, user.clientId, true, (await portalDecisions(user.clientId)).get(invoice.id)).visible) {
         return res.status(404).json({ message: "Invoice not found" });
       }
       const payments = await storage.getPaymentsByInvoiceId(invoiceId);
@@ -1813,7 +1862,7 @@ export async function registerRoutes(
         return res.status(400).json({ message: "Invalid invoice ID" });
       }
       const invoice = await storage.getInvoice(invoiceId);
-      if (!invoice || invoice.clientId !== user.clientId || !invoice.isVisibleToClient || (invoice.projectId && (!invoice.project?.isVisibleToClient || invoice.project.clientId !== user.clientId))) {
+      if (!invoice || !invoiceAccess(invoice, user.clientId, true, (await portalDecisions(user.clientId)).get(invoice.id)).visible) {
         return res.status(404).json({ message: "Invoice not found" });
       }
       res.json(await getInvoiceBalance(db, invoice));
@@ -3464,7 +3513,10 @@ export async function registerRoutes(
 
       const logs = await storage.getAuditLogsByClientId(user.clientId);
       // Filter to only show client-visible audit logs
-      const visibleLogs = logs.filter(log => log.isVisibleToClient);
+      const allowed = new Set(res.locals.portal.showInvoices
+        ? (await sharedInvoices(user.clientId)).map(bill => String(bill.id)) : []);
+      const visibleLogs = logs.filter(log => log.isVisibleToClient &&
+        (log.entityType !== "invoice" || allowed.has(String(log.entityId))));
       res.json(visibleLogs);
     } catch (error) {
       console.error("Error fetching client activity:", error);
@@ -3514,10 +3566,7 @@ export async function registerRoutes(
       }
 
       const settings = await storage.getClientPortalSettings(user.clientId);
-      const invoices = settings?.showInvoices ? await storage.getInvoicesByClientId(user.clientId) : [];
-      const visibleInvoices = invoices.filter(inv =>
-        inv.isVisibleToClient && (!inv.projectId || visibleProjectIds.includes(inv.projectId))
-      );
+      const visibleInvoices = settings?.showInvoices ? await sharedInvoices(user.clientId) : [];
       const invoiceBalances = await getInvoiceAmounts(db, visibleInvoices.filter((invoice) => invoice.status === "sent"));
 
       const activeProjects = visibleProjects.filter(p => 
@@ -4075,7 +4124,7 @@ export async function registerRoutes(
       if (!invoice) {
         return res.status(404).json({ message: "Invoice not found" });
       }
-      res.json(invoice);
+      res.json({ ...invoice, portalAccess: await staffAccess(invoice) });
     } catch (error) {
       console.error("Error fetching invoice:", error);
       res.status(500).json({ message: "Failed to fetch invoice" });
