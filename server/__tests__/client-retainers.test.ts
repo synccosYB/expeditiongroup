@@ -1,3 +1,4 @@
+import {migrateCustomerCredits,recordCredit,refundOptions} from "../customer-credits";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
@@ -87,6 +88,8 @@ test("PostgreSQL retainer lifecycle", async (t) => {
   const migration = await readFile(new URL("../../migrations/20261110_client_retainers.sql", import.meta.url), "utf8");
   await pg.exec(migration);
   await pg.exec(migration);
+  await migrateCustomerCredits(serviceDb);
+  await migrateCustomerCredits(serviceDb);
   const [liability] = await database.select().from(accounts).where(eq(accounts.code, "CLIENT-RETAINERS"));
   assert.equal(liability.accountType, "liability");
   assert.equal((await getInvoiceBalance(serviceDb, existing)).remainingBalance, 25);
@@ -248,4 +251,29 @@ test("PostgreSQL retainer lifecycle", async (t) => {
   assert.equal(paid.cashPaid, 35);
   assert.equal(paid.retainerApplied, 40);
   assert.equal(paid.remainingBalance, 0);
+
+  const source=await newInvoice("QA-EXCESS","325.80");
+  const target=await newInvoice("QA-OPEN","2.58",sibling.id);
+  const [over]=await recordCustomerPayments(serviceDb,[cash(source.id,"330.00")]);
+  const use={clientId:client.id,sourceId:source.id,targetId:target.id,bankId:null,amountCents:258,expectedAvailable:420,operationId:randomUUID(),note:"QA adjustment"};
+  await assert.rejects(recordCredit(serviceDb,{...use,clientId:otherClient.id},actor),/same client/);
+  await assert.rejects(recordCredit(serviceDb,{...use,amountCents:421},actor),/Credit changed/);
+  await assert.rejects(recordCredit(serviceDb,{...use,amountCents:259},actor),/exceeds/);
+  const [one,two]=await Promise.all([recordCredit(serviceDb,use,actor),recordCredit(serviceDb,use,actor)]);
+  assert.equal(one.id,two.id);
+  assert.equal((await currentInvoice(target.id)).status,"paid");
+  assert.equal((await getInvoiceBalance(serviceDb,target)).customerCreditApplied,2.58);
+  assert.equal((await getInvoiceBalance(serviceDb,target)).cashPaid,0);
+  assert.equal((await read()).invoices.find(i=>i.id===target.id)?.balanceCents,0);
+  await assert.rejects(removeCustomerPayment(serviceDb,over.id),/already used/);
+  await assert.rejects(recordCredit(serviceDb,{...use,operationId:randomUUID()},actor),/Credit changed/);
+  const [outflow]=await database.insert(bankTransactions).values({bankAccountId:bank.id,transactionType:"check",transactionDate:now,
+    amount:"1.62",accountId:ar.id,payee:client.name,isReconciled:true}).returning();
+  const refund={...use,targetId:null,bankId:outflow.id,operationId:randomUUID(),expectedAvailable:162,amountCents:162};
+  assert.equal((await refundOptions(serviceDb,client.id)).length,1);
+  await assert.rejects(recordCredit(serviceDb,{...refund,amountCents:100},actor),/withdrawal/);
+  const recorded=await recordCredit(serviceDb,refund,actor);
+  assert.equal(recorded.id,(await recordCredit(serviceDb,refund,actor)).id);
+  assert.equal((await refundOptions(serviceDb,client.id)).length,0);
+  assert.equal((await getInvoiceBalance(serviceDb,source)).cashPaid,330);
 });

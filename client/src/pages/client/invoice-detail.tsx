@@ -271,6 +271,7 @@ export default function ClientInvoiceDetail() {
                     <span className="text-muted-foreground">Cash payments</span>
                     <span className="text-green-600">${balanceData.cashPaid.toFixed(2)}</span>
                   </div>}
+                  {!!balanceData.customerCreditApplied && <div className="flex justify-between text-sm"><span>Customer credit applied</span><span>${balanceData.customerCreditApplied.toFixed(2)}</span></div>}
                   {balanceData.retainerApplied > 0 && <div className="flex justify-between text-sm">
                     <span className="text-muted-foreground">Retainer applied</span>
                     <span className="text-green-600">${balanceData.retainerApplied.toFixed(2)}</span>

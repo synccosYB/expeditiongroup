@@ -140,6 +140,7 @@ export default function Invoices() {
           <p className="text-muted-foreground">Manage invoices and billing</p>
         </div>
         <div className="flex items-center gap-2 flex-wrap">
+          <Button asChild variant="outline"><Link href="/customer-credits">Customer credits</Link></Button>
           <BillingItemsManager />
           <Button onClick={() => setShowManualDialog(true)} data-testid="button-create-manual-invoice">
             <Plus className="h-4 w-4 mr-2" />

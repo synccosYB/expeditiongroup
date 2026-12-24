@@ -1,6 +1,6 @@
 import { billingDate } from "@shared/client-retainers";
 import { storedCents } from "./client-retainer-service";
-import { projects } from "@shared/schema";
+import { projects, customerCreditUses } from "@shared/schema";
 import { getBankLedgerAccount, getRetainerAccount, getUndepositedAccount, retainerLedger } from "./client-retainer-ledger";
 import { vendorCreditLedger, availableCreditAsOf } from "./vendor-credit-reporting";
 import type { Express, Request } from "express";
@@ -1018,10 +1018,12 @@ export function registerReportRoutes(app: Express) {
         const jobs = await tx.select({id:projects.id,name:projects.name,parentProjectId:projects.parentProjectId}).from(projects);
         const cash = await tx.select({id:payments.id,invoiceId:payments.invoiceId,date:payments.paymentDate,amount:payments.amount}).from(payments);
         const credits = await tx.select().from(clientRetainerApplications);
+        const movements=await tx.select().from(customerCreditUses);
         return {
           bills:bills.map(({created,recipient,...b})=>({...b,date:created?billingDate(created):"",client:b.client||recipient||"Unassigned",
             project:b.project||"Unassigned",total:storedCents(b.total)})),
           projects:jobs,
+          movements:movements.map(m=>({...m,date:billingDate(m.createdAt)})),
           cash:cash.flatMap(p=>p.invoiceId?[{id:p.id,invoiceId:p.invoiceId,date:billingDate(p.date),cents:storedCents(p.amount)}]:[]),
           credits:credits.map(c=>({id:c.id,invoiceId:c.invoiceId,date:billingDate(c.appliedAt),cents:c.amountCents,
             reversed:c.reversedAt?billingDate(c.reversedAt):undefined}))
@@ -1054,6 +1056,9 @@ export function registerReportRoutes(app: Express) {
         paidByInvoice.set(application.invoiceId, (paidByInvoice.get(application.invoiceId) || 0) + application.amountCents / 100);
       }
 
+      for(const use of await db.select().from(customerCreditUses).where(lte(customerCreditUses.createdAt,asOfEnd))){
+        if(use.targetId) paidByInvoice.set(use.targetId,(paidByInvoice.get(use.targetId)??0)+use.amountCents/100);
+      }
       type Bucket = "current" | "d1_30" | "d31_60" | "d61_90" | "d90plus";
       const bucketOrder: Bucket[] = ["current", "d1_30", "d31_60", "d61_90", "d90plus"];
       const bucketize = (daysOverdue: number): Bucket => {

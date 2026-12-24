@@ -54,10 +54,11 @@ export async function recordCustomerPayments(database: Database, inputs: InsertP
         created.push(await insertCashPayment(tx, input));
         continue;
       }
-      const { settledCents, appliedCents } = await invoiceSettlement(tx, invoice.id);
+      const { settledCents, appliedCents,customerCents } = await invoiceSettlement(tx, invoice.id);
       const total = storedCents(invoice.total);
       const amount = storedCents(input.amount);
-      if (bulk || appliedCents > 0 || invoice.status === "paid" || settledCents > 0)
+      if (invoice.clientId && invoice.clientId!==input.clientId) throw new BillingConflict("Choose a payment from the same client.");
+      if (bulk || appliedCents > 0 || customerCents>0 || invoice.status === "paid" || settledCents > 0)
         validateCashAllocation(invoice, input.clientId, amount, total - settledCents);
       created.push(await insertCashPayment(tx, input));
       if (settledCents + amount >= total && total > 0 && invoice.status === "sent") {
@@ -78,6 +79,7 @@ export async function editCustomerPayment(database: Database, id: number, input:
     if (!payment) return;
     if (payment.retainerRequestId)
       throw new BillingConflict("Manage retainer receipts from the client’s Billing tab.");
+    if(payment.isDeposited||payment.depositId) throw new BillingConflict("Reverse the deposit before editing the receipt.");
     const newInvoiceId = input.invoiceId === undefined ? payment.invoiceId : input.invoiceId;
     const ids = Array.from(new Set([payment.invoiceId, newInvoiceId])).filter((value): value is number => value != null)
       .sort((a, b) => a - b);
@@ -85,7 +87,8 @@ export async function editCustomerPayment(database: Database, id: number, input:
     for (const invoiceId of ids) {
       const invoice = await lockInvoice(tx, invoiceId);
       if (!invoice) throw new BillingConflict("Invoice not found.", 404);
-      const { appliedCents, settledCents } = await invoiceSettlement(tx, invoiceId);
+      const { appliedCents, settledCents,usedCents } = await invoiceSettlement(tx, invoiceId);
+      if(usedCents) throw new BillingConflict("Credit from this invoice was already used.");
       const oldAmount = invoiceId === payment.invoiceId ? storedCents(payment.amount) : 0;
       const newAmount = invoiceId === newInvoiceId ? storedCents(input.amount ?? payment.amount) : 0;
       if (invoiceId === newInvoiceId
@@ -110,6 +113,7 @@ export async function removeCustomerPayment(database: Database, id: number) {
     if (payment.isDeposited || payment.depositId)
       throw new BillingConflict("Cannot delete a deposited payment.", 400);
     const invoice = payment.invoiceId ? await lockInvoice(tx, payment.invoiceId) : undefined;
+    if(invoice && (await invoiceSettlement(tx,invoice.id)).usedCents) throw new BillingConflict("Credit from this invoice was already used.");
     await tx.delete(payments).where(eq(payments.id, id));
     if (invoice?.status === "paid") {
       const { settledCents } = await invoiceSettlement(tx, invoice.id);
@@ -146,7 +150,14 @@ export async function updateInvoiceAndPayment(
   return database.transaction(async (tx) => {
     const invoice = await lockInvoice(tx, invoiceId);
     if (!invoice) return;
-    const { applications, activeApplications, appliedCents, settledCents } = await invoiceSettlement(tx, invoiceId);
+    const { applications, activeApplications, appliedCents, settledCents,usedCents,customerCents } = await invoiceSettlement(tx, invoiceId);
+    if((usedCents||customerCents||settledCents>storedCents(invoice.total))&&(
+       (input.clientId!==undefined&&input.clientId!==invoice.clientId)||
+       (input.projectId!==undefined&&input.projectId!==invoice.projectId)||
+       (input.total!==undefined&&storedCents(input.total)!==storedCents(invoice.total))||
+       (input.createdAt&&invoice.createdAt&&billingDate(input.createdAt)!==billingDate(invoice.createdAt))||
+       input.status==="draft"||input.status==="cancelled"))
+       throw new BillingConflict("Preserve the invoice attached to this customer credit.");
     if (applications.length && (
       (input.clientId !== undefined && input.clientId !== invoice.clientId)
       || (input.projectId !== undefined && input.projectId !== invoice.projectId)
