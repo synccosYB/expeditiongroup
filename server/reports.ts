@@ -1,3 +1,6 @@
+import { billingDate } from "@shared/client-retainers";
+import { storedCents } from "./client-retainer-service";
+import { projects } from "@shared/schema";
 import { getBankLedgerAccount, getRetainerAccount, getUndepositedAccount, retainerLedger } from "./client-retainer-ledger";
 import { vendorCreditLedger, availableCreditAsOf } from "./vendor-credit-reporting";
 import type { Express, Request } from "express";
@@ -1003,6 +1006,31 @@ export function registerReportRoutes(app: Express) {
   });
 
   // A/R Aging - asOf
+  app.get("/api/reports/statements", isAuthenticated, async (req: any, res, next) => {
+    try {
+      if (!(await requireAdmin(req,res))) return;
+      const snapshot = await db.transaction(async tx=>{
+        const bills = await tx.select({id:invoices.id, number:invoices.invoiceNumber, created:invoices.createdAt,
+          clientId:invoices.clientId, client:clients.name, recipient:invoices.recipientName,
+          projectId:invoices.projectId, project:projects.name, status:invoices.status, total:invoices.total})
+          .from(invoices).leftJoin(clients,eq(clients.id,invoices.clientId))
+          .leftJoin(projects,eq(projects.id,invoices.projectId)).where(inArray(invoices.status,["sent","paid"]));
+        const jobs = await tx.select({id:projects.id,name:projects.name,parentProjectId:projects.parentProjectId}).from(projects);
+        const cash = await tx.select({id:payments.id,invoiceId:payments.invoiceId,date:payments.paymentDate,amount:payments.amount}).from(payments);
+        const credits = await tx.select().from(clientRetainerApplications);
+        return {
+          bills:bills.map(({created,recipient,...b})=>({...b,date:created?billingDate(created):"",client:b.client||recipient||"Unassigned",
+            project:b.project||"Unassigned",total:storedCents(b.total)})),
+          projects:jobs,
+          cash:cash.flatMap(p=>p.invoiceId?[{id:p.id,invoiceId:p.invoiceId,date:billingDate(p.date),cents:storedCents(p.amount)}]:[]),
+          credits:credits.map(c=>({id:c.id,invoiceId:c.invoiceId,date:billingDate(c.appliedAt),cents:c.amountCents,
+            reversed:c.reversedAt?billingDate(c.reversedAt):undefined}))
+        };
+      },{isolationLevel:"repeatable read",accessMode:"read only"});
+      res.set("Cache-Control","private, no-store").json(snapshot);
+    } catch(error){next(error)}
+  });
+
   app.get("/api/reports/ar-aging", isAuthenticated, async (req: any, res) => {
     try {
       if (!(await requireAdmin(req, res))) return;

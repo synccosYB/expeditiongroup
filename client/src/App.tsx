@@ -80,6 +80,7 @@ import BalanceSheetReport from "@/pages/reports/balance-sheet";
 import TrialBalanceReport from "@/pages/reports/trial-balance";
 import GeneralLedgerReport from "@/pages/reports/general-ledger";
 import CashFlowReport from "@/pages/reports/cash-flow";
+import Statements from "@/pages/reports/statements";
 import ArAgingReport from "@/pages/reports/ar-aging";
 import ApAgingReport from "@/pages/reports/ap-aging";
 import { SynkdexWidget } from "@/components/synkdex-widget";
@@ -146,6 +147,7 @@ function AdminRouter() {
       <Route path="/reports/trial-balance" component={TrialBalanceReport} />
       <Route path="/reports/general-ledger" component={GeneralLedgerReport} />
       <Route path="/reports/cash-flow" component={CashFlowReport} />
+      <Route path="/reports/statements" component={Statements} />
       <Route path="/reports/ar-aging" component={ArAgingReport} />
       <Route path="/reports/ap-aging" component={ApAgingReport} />
       <Route path="/settings" component={SettingsPage} />
