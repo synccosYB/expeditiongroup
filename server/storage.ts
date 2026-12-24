@@ -1,3 +1,5 @@
+import { displayedStatus } from "@shared/statement";
+import { storedCents } from "./client-retainer-service";
 import { checkWorkTime } from "./time-conflicts";
 import { associateLinks } from "./associate-links";
 import { VendorCreditError } from "./vendor-credit-service";
@@ -1630,6 +1632,14 @@ export class DatabaseStorage implements IStorage {
   }
 
   // Invoices
+  private async withSettlement<T extends Invoice>(rows:T[]):Promise<T[]> {
+    const balances = await getInvoiceAmounts(db, rows.filter(row=>row.status==="sent"));
+    return rows.map(row=>{
+      const amount=balances.get(row.id);
+      return amount ? {...row,status:displayedStatus(row.status,storedCents(row.total),amount.balanceCents)} : row;
+    });
+  }
+
   async getInvoices(): Promise<(Invoice & { project: Project | null; client: Client | null; items: InvoiceItem[] })[]> {
     const invoiceList = await db
       .select()
@@ -1648,7 +1658,7 @@ export class DatabaseStorage implements IStorage {
       };
     }));
     
-    return result;
+    return this.withSettlement(result);
   }
 
   async getInvoicesByProjectId(projectId: number): Promise<(Invoice & { items: InvoiceItem[] })[]> {
@@ -1666,7 +1676,7 @@ export class DatabaseStorage implements IStorage {
       };
     }));
     
-    return result;
+    return this.withSettlement(result);
   }
 
   async getInvoicesByClientId(clientId: number): Promise<(Invoice & { project: Project | null; items: InvoiceItem[] })[]> {
@@ -1686,7 +1696,7 @@ export class DatabaseStorage implements IStorage {
       };
     }));
     
-    return result;
+    return this.withSettlement(result);
   }
 
   async getInvoice(id: number): Promise<(Invoice & { project: Project | null; client: Client | null; items: InvoiceItem[] }) | undefined> {
@@ -1701,12 +1711,12 @@ export class DatabaseStorage implements IStorage {
     
     const items = await db.select().from(invoiceItems).where(eq(invoiceItems.invoiceId, id));
     
-    return {
+    return (await this.withSettlement([{
       ...result.invoices,
       project: result.projects || null,
       client: result.clients || null,
       items,
-    };
+    }]))[0];
   }
 
   async createInvoice(invoice: InsertInvoice, items: InsertInvoiceItem[]): Promise<Invoice & { items: InvoiceItem[] }> {
@@ -1796,7 +1806,9 @@ export class DatabaseStorage implements IStorage {
       if (inv.status === 'paid') {
         totalPaid += amount;
       } else if (inv.status === 'sent') {
-        totalUnpaid += (amounts.get(inv.id)?.balanceCents ?? 0) / 100;
+        const due = (amounts.get(inv.id)?.balanceCents ?? 0) / 100;
+        totalUnpaid += due;
+        totalPaid += amount - due;
       }
     }
     

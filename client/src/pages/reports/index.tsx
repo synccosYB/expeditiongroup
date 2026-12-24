@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 
 const reports = [
+  {href:"/reports/statements",title:"Statement Center",description:"Print account activity or outstanding balances by client, project and date.",icon:BookOpen,testId:"link-report-statements"},
   {
     href: "/reports/profit-loss",
     title: "Profit & Loss",

@@ -1,3 +1,4 @@
+import { amounts, displayedStatus } from "@shared/statement";
 import { and, asc, desc, eq, inArray, isNull } from "drizzle-orm";
 import {
   accounts, auditLogs, clientRetainers, clientRetainerRequests, clientRetainerApplications,
@@ -317,8 +318,7 @@ function invoiceAmounts(
   return new Map(invoiceRows.map((invoice) => {
     const retainerAppliedCents = appliedByInvoice.get(invoice.id) ?? 0;
     return [invoice.id, {
-      balanceCents: Math.max(0, storedCents(invoice.total) - (cashByInvoice.get(invoice.id) ?? 0) - retainerAppliedCents),
-      retainerAppliedCents,
+      ...amounts(storedCents(invoice.total), cashByInvoice.get(invoice.id) ?? 0, retainerAppliedCents),
     }];
   }));
 }
@@ -366,7 +366,7 @@ export async function getClientBilling(database: Database, clientId: number): Pr
     }
 
     const invoiceRows = clientInvoices.map((invoice) => ({
-      id: invoice.id, invoiceNumber: invoice.invoiceNumber, projectId: invoice.projectId, status: invoice.status,
+      id: invoice.id, invoiceNumber: invoice.invoiceNumber, projectId: invoice.projectId, status: displayedStatus(invoice.status, storedCents(invoice.total), invoiceBalances.get(invoice.id)!.balanceCents),
       ...invoiceBalances.get(invoice.id)!,
     }));
     const projectRows = jobs.map(({ id, name, settings }) => {

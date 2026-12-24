@@ -57,13 +57,13 @@ export async function recordCustomerPayments(database: Database, inputs: InsertP
       const { settledCents, appliedCents } = await invoiceSettlement(tx, invoice.id);
       const total = storedCents(invoice.total);
       const amount = storedCents(input.amount);
-      if (bulk || appliedCents > 0)
+      if (bulk || appliedCents > 0 || invoice.status === "paid" || settledCents > 0)
         validateCashAllocation(invoice, input.clientId, amount, total - settledCents);
       created.push(await insertCashPayment(tx, input));
-      if (settledCents + amount >= total && invoice.status !== "paid") {
+      if (settledCents + amount >= total && total > 0 && invoice.status === "sent") {
         const now = new Date();
         await tx.update(invoices).set({
-          status: "paid", updatedAt: now, ...(appliedCents > 0 && { paidAt: now }),
+          status: "paid", updatedAt: now, paidAt: now,
         }).where(eq(invoices.id, invoice.id));
         locked.set(invoice.id, { ...invoice, status: "paid" });
       }
@@ -85,11 +85,10 @@ export async function editCustomerPayment(database: Database, id: number, input:
     for (const invoiceId of ids) {
       const invoice = await lockInvoice(tx, invoiceId);
       if (!invoice) throw new BillingConflict("Invoice not found.", 404);
-      const { applications, appliedCents, settledCents } = await invoiceSettlement(tx, invoiceId);
-      if (!applications.length) continue;
+      const { appliedCents, settledCents } = await invoiceSettlement(tx, invoiceId);
       const oldAmount = invoiceId === payment.invoiceId ? storedCents(payment.amount) : 0;
       const newAmount = invoiceId === newInvoiceId ? storedCents(input.amount ?? payment.amount) : 0;
-      if (invoiceId === newInvoiceId && appliedCents > 0
+      if (invoiceId === newInvoiceId
         && (invoice.clientId !== (input.clientId ?? payment.clientId) || newAmount <= 0
           || settledCents - oldAmount + newAmount > storedCents(invoice.total)))
         throw new BillingConflict("This edit would exceed the invoice balance or move the payment to another client.");
@@ -168,7 +167,10 @@ export async function updateInvoiceAndPayment(
         throw new BillingConflict("Reverse the retainer applications before increasing a paid invoice’s total.");
     }
     const now = new Date();
-    const [updated] = await tx.update(invoices).set({ ...input, status, updatedAt: now })
+    if (status === "sent" && total > 0 && settledCents >= total) status = "paid";
+    if (invoice.status === "paid" && input.status === undefined && total > settledCents && input.total !== undefined)
+      status = "sent";
+    const [updated] = await tx.update(invoices).set({ ...input, status, ...(status !== invoice.status && {paidAt: status === "paid" ? input.paidAt ?? now : null}), updatedAt: now })
       .where(eq(invoices.id, invoiceId)).returning();
     if (actor && (input.status === "paid" || input.status === undefined))
       await fillPaidInvoice(tx, updated, actor, input.paidAt ?? now);
