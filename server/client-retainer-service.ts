@@ -1,7 +1,7 @@
 import { amounts, displayedStatus } from "@shared/statement";
 import { and, asc, desc, eq, inArray, isNull } from "drizzle-orm";
 import {
-  accounts, auditLogs, clientRetainers, clientRetainerRequests, clientRetainerApplications,
+  customerCreditUses as uses, accounts, auditLogs, clientRetainers, clientRetainerRequests, clientRetainerApplications,
   clients, invoices, payments, projects, type Invoice,
 } from "@shared/schema";
 import {
@@ -209,12 +209,16 @@ export async function invoiceSettlement(reader: Reader, invoiceId: number) {
   const cashPaidCents = cash.reduce((sum, row) => sum + storedCents(row.amount), 0);
   const activeApplications = applications.filter((row) => !row.reversedAt);
   const appliedCents = activeApplications.reduce((sum, row) => sum + row.amountCents, 0);
-  return { cashPaidCents, appliedCents, settledCents: cashPaidCents + appliedCents, applications, activeApplications };
+  const incoming=await reader.select().from(uses).where(eq(uses.targetId,invoiceId));
+  const outgoing=await reader.select().from(uses).where(eq(uses.sourceId,invoiceId));
+  const customerCents=incoming.reduce((sum,r)=>sum+r.amountCents,0);
+  const usedCents=outgoing.reduce((sum,r)=>sum+r.amountCents,0);
+  return { customerCents, usedCents, cashPaidCents, appliedCents, settledCents: cashPaidCents + appliedCents + customerCents, applications, activeApplications };
 }
 
 export async function getInvoiceBalance(database: Database, invoice: Invoice, staff = false): Promise<InvoiceBalance> {
   return database.transaction(async (tx) => {
-    const { cashPaidCents, appliedCents, settledCents, activeApplications } = await invoiceSettlement(tx, invoice.id);
+    const { customerCents, cashPaidCents, appliedCents, settledCents, activeApplications } = await invoiceSettlement(tx, invoice.id);
     const total = storedCents(invoice.total);
     let retainerAvailableCents = 0;
     if (staff && invoice.status === "sent" && invoice.projectId && invoice.clientId) {
@@ -223,7 +227,7 @@ export async function getInvoiceBalance(database: Database, invoice: Invoice, st
       if (retainer) retainerAvailableCents = (await projectFunds(tx, retainer.projectId)).held;
     }
     return {
-      total: total / 100, totalPaid: settledCents / 100, cashPaid: cashPaidCents / 100,
+      customerCreditApplied:customerCents/100, total: total / 100, totalPaid: settledCents / 100, cashPaid: cashPaidCents / 100,
       retainerApplied: appliedCents / 100, remainingBalance: Math.max(0, total - settledCents) / 100,
       retainerApplications: activeApplications.map((row) => ({
         id: row.id, amountCents: row.amountCents, appliedAt: row.appliedAt.toISOString(),
@@ -292,6 +296,7 @@ export async function reverseRetainerApplication(
     const invoice = await lockInvoice(tx, application.invoiceId);
     if (!invoice) throw new BillingConflict("Invoice not found.", 404);
     const now = new Date();
+    if ((await invoiceSettlement(tx,invoice.id)).usedCents) throw new BillingConflict("Credit from this invoice has already been used.");
     await tx.update(clientRetainerApplications).set({ reversedAt: now, reversedByUserId: actor })
       .where(eq(clientRetainerApplications.id, application.id));
     const { settledCents } = await invoiceSettlement(tx, invoice.id);
@@ -304,6 +309,8 @@ function invoiceAmounts(
   invoiceRows: Pick<Invoice, "id" | "total">[],
   cash: { invoiceId: number | null; amount: string }[],
   applications: { invoiceId: number; amountCents: number; reversedAt: Date | null }[],
+  incoming: {targetId:number|null; amountCents:number}[]=[],
+
 ) {
   const cashByInvoice = new Map<number, number>();
   for (const payment of cash) {
@@ -315,10 +322,12 @@ function invoiceAmounts(
     if (!application.reversedAt) appliedByInvoice.set(application.invoiceId,
       (appliedByInvoice.get(application.invoiceId) ?? 0) + application.amountCents);
   }
+  const credits=new Map<number,number>();
+  for(const row of incoming) if(row.targetId) credits.set(row.targetId,(credits.get(row.targetId)??0)+row.amountCents);
   return new Map(invoiceRows.map((invoice) => {
     const retainerAppliedCents = appliedByInvoice.get(invoice.id) ?? 0;
     return [invoice.id, {
-      ...amounts(storedCents(invoice.total), cashByInvoice.get(invoice.id) ?? 0, retainerAppliedCents),
+      ...amounts(storedCents(invoice.total), (cashByInvoice.get(invoice.id) ?? 0)+(credits.get(invoice.id)??0), retainerAppliedCents),
     }];
   }));
 }
@@ -333,7 +342,7 @@ export async function getInvoiceAmounts(database: Database, invoiceRows: Pick<In
       invoiceId: clientRetainerApplications.invoiceId, amountCents: clientRetainerApplications.amountCents,
       reversedAt: clientRetainerApplications.reversedAt,
     }).from(clientRetainerApplications).where(inArray(clientRetainerApplications.invoiceId, ids));
-    return invoiceAmounts(invoiceRows, cash, applications);
+    return invoiceAmounts(invoiceRows, cash, applications,await tx.select().from(uses).where(inArray(uses.targetId,ids)));
   }, { isolationLevel: "repeatable read", accessMode: "read only" });
 }
 
@@ -358,7 +367,7 @@ export async function getClientBilling(database: Database, clientId: number): Pr
     const cashOnInvoices = await tx.select({ invoiceId: invoices.id, amount: payments.amount }).from(payments)
       .innerJoin(invoices, eq(payments.invoiceId, invoices.id)).where(eq(invoices.clientId, clientId));
 
-    const invoiceBalances = invoiceAmounts(clientInvoices, cashOnInvoices, applications.map((row) => row.application));
+    const invoiceBalances = invoiceAmounts(clientInvoices, cashOnInvoices, applications.map((row) => row.application),await tx.select().from(uses).where(eq(uses.clientId,clientId)));
     const receivedByRequest = new Map<number, number>();
     for (const receipt of receiptRows) {
       if (receipt.retainerRequestId && !receipt.retainerVoidedAt) receivedByRequest.set(receipt.retainerRequestId,

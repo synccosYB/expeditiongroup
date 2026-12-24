@@ -454,6 +454,7 @@ export default function ClientDetail() {
             </TabsContent>
 
             <TabsContent value="billing" className="mt-4 space-y-4">
+              <Link className="inline-block text-sm text-primary underline" href={"/customer-credits?client="+clientId}>Customer credits &amp; overpayments</Link>
               {billing.data && <ClientRetainers billing={billing.data} clientId={clientId}
                 initialProjectId={Number(billingParams.get("project")) || billing.data.projects.find((project) =>
                   project.requests.some((request) => request.id === Number(billingParams.get("request"))))?.id}

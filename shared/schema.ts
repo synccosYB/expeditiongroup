@@ -1838,3 +1838,20 @@ export const invoicePortalAccess = pgTable("invoice_portal_access", {
   changedBy: varchar("changed_by").notNull(),
   changedAt: timestamp("changed_at", {withTimezone:true}).notNull().defaultNow(),
 });
+
+// One immutable row per confirmed use. Unused credit is derived from settlement.
+export const customerCreditUses = pgTable("customer_credit_uses", {
+  id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
+  operationId: uuid("operation_id").unique().notNull(),
+  clientId: integer("client_id").notNull().references(()=>clients.id),
+  sourceId: integer("source_id").notNull().references(()=>invoices.id),
+  targetId: integer("target_id").references(()=>invoices.id),
+  bankId: integer("bank_id").unique().references(()=>bankTransactions.id),
+  amountCents: integer("amount_cents").notNull(),
+  actor: varchar("actor").notNull().references(()=>users.id),
+  note: text("note").notNull(),
+  createdAt: timestamp("created_at").notNull().defaultNow()
+}, t=>[
+  index("cc_source").on(t.sourceId),index("cc_target").on(t.targetId),
+  check("cc_valid",sql`${t.amountCents}>0 and num_nonnulls(${t.targetId},${t.bankId})=1 and ${t.sourceId} is distinct from ${t.targetId}`)
+]);

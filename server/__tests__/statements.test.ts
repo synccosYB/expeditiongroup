@@ -29,3 +29,11 @@ test("client and project scope",()=>{
  assert.equal(statement(data,"","2026-11-01","9","",true,"all").length,0);
  assert.equal(statement(data,"","2026-11-01","","",true,"open").length,1);
 });
+test("cash stays on source and credit moves once by date",()=>{
+ const move={id:1,date:"2026-11-03",sourceId:1,targetId:2,bankId:null,amountCents:258,actor:"qa",clientId:2,note:"QA",createdAt:"2026-11-03"};
+ const d={...data,bills:[{...bill,total:32580},{...bill,id:2,total:258}],cash:[{...cash,cents:33000}],credits:[],movements:[move,move]};
+ const before=statement(d,"","2026-11-02","","",true,"all");
+ assert.equal(before[0].available,420);assert.equal(before[1].due,258);
+ const after=statement(d,"2026-11-03","2026-11-04","","",true,"all");
+ assert.equal(after[0].available,162);assert.equal(after[1].customer,258);assert.equal(after[1].cash,0);assert.equal(after[1].due,0);
+});

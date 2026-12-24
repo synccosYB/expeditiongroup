@@ -1,3 +1,4 @@
+import { migrateCustomerCredits } from "./customer-credits";
 import { migrateUserPreferences } from "./user-preferences";
 import express, { type Request, Response, NextFunction } from "express";
 import { registerRoutes } from "./routes";
@@ -113,6 +114,7 @@ function runStartupMaintenance() {
   await migrateVendorOverpaymentSchema(db);
   await migrateJournalBankTransactions(db);
   await migrateUserPreferences(db);
+  await migrateCustomerCredits(db);
   await registerRoutes(httpServer, app);
 
   app.use((err: any, _req: Request, res: Response, _next: NextFunction) => {

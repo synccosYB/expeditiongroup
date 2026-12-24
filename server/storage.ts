@@ -136,7 +136,7 @@ import {
 } from "@shared/schema";
 import { db } from "./db";
 import { clientRetainerApplications } from "@shared/schema";
-import { BillingConflict, getInvoiceAmounts, lockInvoice } from "./client-retainer-service";
+import { BillingConflict, invoiceSettlement, getInvoiceAmounts, lockInvoice } from "./client-retainer-service";
 import {
   editCustomerPayment, nextCustomerPaymentNumber, recordCustomerPayments, removeCustomerPayment, updateInvoiceAndPayment,
 } from "./customer-payments";
@@ -1749,7 +1749,11 @@ export class DatabaseStorage implements IStorage {
 
   async deleteInvoice(id: number): Promise<boolean> {
     return db.transaction(async (tx) => {
-      if (!await lockInvoice(tx, id)) return false;
+      const lockedInvoice=await lockInvoice(tx,id);
+      if(!lockedInvoice)return false;
+      const state=await invoiceSettlement(tx,id);
+      if(state.customerCents||state.usedCents||state.cashPaidCents>storedCents(lockedInvoice.total))
+        throw new BillingConflict("Preserve invoices with customer credit history.");
       const [application] = await tx.select({ id: clientRetainerApplications.id }).from(clientRetainerApplications)
         .where(eq(clientRetainerApplications.invoiceId, id)).limit(1);
       if (application) throw new BillingConflict("Invoices with retainer history must be kept. Reverse any applications, then cancel the invoice.");

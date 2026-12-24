@@ -229,7 +229,7 @@ export default function InvoiceDetail() {
   }
 
   const retainerApplications = balanceData?.retainerApplications ?? [];
-  const hasSettlements = !!invoicePayments?.length || retainerApplications.length > 0;
+  const hasSettlements = !!balanceData?.customerCreditApplied || !!invoicePayments?.length || retainerApplications.length > 0;
   const statusInfo = invoiceStatusConfig[invoice.status] || { label: invoice.status, variant: "outline" as const };
   const subtotal = invoice.items?.reduce((sum, item) => sum + parseFloat(item.amount || "0"), 0) || 0;
   const total = parseFloat(invoice?.total || "0");
@@ -546,6 +546,7 @@ export default function InvoiceDetail() {
                       )}
                     </div>
                   ))}
+                  {!!balanceData?.customerCreditApplied && <div className="flex justify-between text-sm"><span>Customer credit applied</span><span>-${balanceData.customerCreditApplied.toFixed(2)}</span></div>}
                   {retainerApplications.map((application) => (
                     <div key={application.id} className="flex justify-between gap-4 text-sm" data-testid={`row-retainer-${application.id}`}>
                       <span className="text-muted-foreground">Retainer applied {formatLocalDate(billingDate(new Date(application.appliedAt)))}</span>

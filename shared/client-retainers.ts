@@ -61,6 +61,7 @@ export function billingDate(date = new Date()) {
 export type InvoiceBalance = {
   total: number;
   totalPaid: number;
+  customerCreditApplied?:number;
   cashPaid: number;
   retainerApplied: number;
   remainingBalance: number;

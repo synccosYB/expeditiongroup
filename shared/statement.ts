@@ -21,7 +21,30 @@ export type ProjectOption = {
   name: string;
   parentProjectId: number | null;
 };
+export type Movement = {
+  id: number;
+  sourceId: number;
+  clientId: number;
+  targetId: number | null;
+  bankId: number | null;
+  amountCents: number;
+  date: string;
+  actor: string;
+  note: string;
+  createdAt: string;
+};
+export function availableCredit(
+  total: number,
+  paid: number,
+  retained: number,
+  used: number,
+) {
+  return total > 0
+    ? Math.max(0, Math.min(paid, paid + retained - total) - used)
+    : 0;
+}
 export type Ledger = {
+  movements?: Movement[];
   bills: Charge[];
   cash: Allocation[];
   credits: Allocation[];
@@ -84,6 +107,31 @@ export function statement(
     oldPaid = sums(data.cash, true);
   const applied = sums(data.credits, false),
     oldApplied = sums(data.credits, true);
+  const moves = [
+    ...new Map((data.movements ?? []).map((m) => [m.id, m])).values(),
+  ];
+  const incoming = moves.flatMap((m) =>
+    m.targetId
+      ? [
+          {
+            id: m.id,
+            date: m.date,
+            invoiceId: m.targetId,
+            cents: m.amountCents,
+          },
+        ]
+      : [],
+  );
+  const outgoing = moves.map((m) => ({
+    id: m.id,
+    date: m.date,
+    invoiceId: m.sourceId,
+    cents: m.amountCents,
+  }));
+  const appliedCredit = sums(incoming, false),
+    oldCredit = sums(incoming, true),
+    spent = sums(outgoing, false),
+    oldSpent = sums(outgoing, true);
   return Array.from(new Map(data.bills.map((b) => [b.id, b])).values())
     .flatMap((b) => {
       if (
@@ -95,24 +143,47 @@ export function statement(
         return [];
       const prior = b.date < start;
       const opening = prior
-        ? amounts(b.total, oldPaid(b.id), oldApplied(b.id)).balanceCents
+        ? amounts(b.total, oldPaid(b.id) + oldCredit(b.id), oldApplied(b.id))
+            .balanceCents
         : 0;
-      const due = amounts(b.total, paid(b.id), applied(b.id)).balanceCents;
+      const due = amounts(
+        b.total,
+        paid(b.id) + appliedCredit(b.id),
+        applied(b.id),
+      ).balanceCents;
       const cash = paid(b.id) - (prior ? oldPaid(b.id) : 0);
       const credit = applied(b.id) - (prior ? oldApplied(b.id) : 0);
-      if (prior && !opening && !cash && !credit) return [];
+      const customer = appliedCredit(b.id) - (prior ? oldCredit(b.id) : 0);
+      const available = availableCredit(
+        b.total,
+        paid(b.id),
+        applied(b.id),
+        spent(b.id),
+      );
+      const used = spent(b.id) - (prior ? oldSpent(b.id) : 0);
+      if (
+        prior &&
+        !opening &&
+        !cash &&
+        !credit &&
+        !customer &&
+        !available &&
+        !used
+      )
+        return [];
       if ((mode === "open" && !due) || (mode === "paid" && due)) return [];
       return [
         {
           ...b,
+          customer,
+          available,
+          used,
           opening,
           billed: prior ? 0 : b.total,
           cash,
           credit,
           due,
-          review:
-            (b.status === "paid" && due > 0) ||
-            paid(b.id) + applied(b.id) > b.total,
+          review: b.status === "paid" && due > 0,
         },
       ];
     })

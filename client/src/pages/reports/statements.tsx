@@ -6,8 +6,8 @@ import { formatCurrency, exportPDF } from "@/components/report-shell";
 import { billingDate } from "@shared/client-retainers";
 import { statement, type Ledger } from "@shared/statement";
 
-const fields = ["opening", "billed", "cash", "credit", "due"] as const;
-const labels = ["Opening", "Invoiced", "Payments", "Retainers", "Due"];
+const fields = ["opening", "billed", "cash", "credit", "customer", "due"] as const;
+const labels = ["Opening", "Invoiced", "Payments", "Retainers", "Applied credit", "Due"];
 const money = (n: number) => formatCurrency(n / 100);
 const date = (s: string) =>
   s ? s.slice(5, 7) + "/" + s.slice(8) + "/" + s.slice(0, 4) : "Undated";
@@ -77,6 +77,9 @@ export default function Statements() {
   const rows = invalid
     ? []
     : statement(data, start, end, client, project, children, mode);
+  const scope = invalid?[]:statement(data,start,end,client,project,children,"all");
+  const available=scope.reduce((sum,r)=>sum+r.available,0);
+  const creditText="Unused credit in scope "+money(available)+" (not deducted)";
   const totals = fields.map((f) => rows.reduce((n, r) => n + r[f], 0));
   const head = ["Client", "Project", "Invoice", "Date", ...labels];
   const body = rows.map((r) => [
@@ -101,7 +104,7 @@ export default function Statements() {
   const review = rows.some((r) => r.review);
   const note =
     "* Review payment history before sending. Totals reflect recorded allocations.";
-  const disabled = !rows.length || isFetching;
+  const disabled = (!rows.length&&!available) || isFetching;
   return (
     <section className="min-w-0 space-y-4 text-sm print:text-xs">
       <div className="flex flex-wrap items-end justify-between gap-2">
@@ -109,6 +112,7 @@ export default function Statements() {
           <Link className="text-primary print:hidden" href="/reports">
             ← Reports
           </Link>
+          <Link className="ml-3 text-primary underline print:hidden" href={"/customer-credits?client="+client}>Customer credits</Link>
           <h1 className="text-2xl font-semibold">Statement Center</h1>
         </div>
         <div className="flex flex-wrap gap-2 print:hidden">
@@ -118,7 +122,7 @@ export default function Statements() {
             disabled={disabled}
             onClick={() =>
               excel([
-                [summary],
+                [summary],[creditText],
                 head,
                 ...body,
                 ["Total", "", "", "", ...totals.map((t) => t / 100)],
@@ -145,6 +149,7 @@ export default function Statements() {
                     ),
                   ),
                   ["Total", "", "", "", ...totals.map(money)],
+                  ["Unused","credit","","",money(available)],
                   ...(review ? [["*", "Review", "payment", "history"]] : []),
                 ],
               })
@@ -257,19 +262,20 @@ export default function Statements() {
           <p className="break-words text-muted-foreground">
             {summary} · {rows.length} invoices
           </p>
+          <p className="rounded-md border p-2">{creditText}</p>
           {review && <p role="alert">{note}</p>}
           {!rows.length ? (
             <p>No matching invoices. Adjust the filters above.</p>
           ) : (
             <>
-              <div className="grid grid-cols-2 gap-2 sm:grid-cols-5 print:grid-cols-5">
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-6 print:grid-cols-6">
                 {labels.map((label, i) => (
                   <div
                     key={label}
                     className={
                       "rounded-lg border p-3 " +
-                      (i === 4
-                        ? "col-span-2 bg-muted sm:col-span-1 print:col-span-1"
+                      (i === 5
+                        ? "bg-muted"
                         : "")
                     }
                   >

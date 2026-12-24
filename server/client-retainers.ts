@@ -1,3 +1,6 @@
+import { recordCredit, refundOptions } from "./customer-credits";
+import { customerCreditUses } from "@shared/schema";
+import { eq } from "drizzle-orm";
 import type { Express, Request, Response } from "express";
 import { z } from "zod";
 import { db } from "./db";
@@ -28,6 +31,20 @@ export function registerClientRetainerRoutes(app: Express) {
       }
     };
 
+  app.get("/api/customer-credits/refunds/:clientId", isAuthenticated, staff(async(req,res)=>{
+    res.set("Cache-Control","private, no-store").json(await refundOptions(db,id(req.params.clientId)));
+  }));
+  app.post("/api/customer-credits",isAuthenticated,staff(async(req,res,actor)=>{
+    res.json(await recordCredit(db,req.body,actor));
+  }));
+  app.patch("/api/bank-transactions/:id",isAuthenticated,async(req,res,next)=>{
+    try {
+      const [used]=await db.select({id:customerCreditUses.id}).from(customerCreditUses)
+        .where(eq(customerCreditUses.bankId,id(req.params.id)));
+      if(used)return res.status(409).json({message:"This reconciled payment is linked to a customer refund."});
+      next();
+    } catch(error){next(error)}
+  });
   const projectPath = "/api/clients/:clientId/billing/projects/:projectId";
   const scope = (req: Request) => ({ clientId: id(req.params.clientId), projectId: id(req.params.projectId) });
 
