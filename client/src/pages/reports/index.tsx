@@ -65,7 +65,7 @@ const reports = [
 
 export default function ReportsLanding() {
   return (
-    <div className="space-y-6">
+    <div className="space-y-4">
       <div>
         <h1 className="text-3xl font-semibold" data-testid="text-page-title">
           Financial Reports
@@ -74,20 +74,20 @@ export default function ReportsLanding() {
           Standard accounting reports computed from your bookkeeping data.
         </p>
       </div>
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 auto-rows-fr gap-3">
         {reports.map((r) => {
           const Icon = r.icon;
           return (
-            <Link key={r.href} href={r.href} data-testid={r.testId}>
+            <Link className="block min-w-0 rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary" key={r.href} href={r.href} data-testid={r.testId}>
               <Card className="hover-elevate cursor-pointer h-full">
-                <CardContent className="p-5 space-y-3">
-                  <div className="flex items-center gap-3">
-                    <div className="p-2 rounded-md bg-primary/10 text-primary">
+                <CardContent className="p-4 md:p-4 space-y-2">
+                  <div className="flex items-center gap-2">
+                    <div className="shrink-0 p-2 rounded-md bg-primary/10 text-primary">
                       <Icon className="h-5 w-5" />
                     </div>
-                    <h2 className="text-lg font-semibold">{r.title}</h2>
+                    <h2 className="text-base leading-5 font-semibold">{r.title}</h2>
                   </div>
-                  <p className="text-sm text-muted-foreground">{r.description}</p>
+                  <p className="text-sm leading-5 text-muted-foreground">{r.description}</p>
                 </CardContent>
               </Card>
             </Link>
