@@ -3358,14 +3358,14 @@ export class DatabaseStorage implements IStorage {
 
   async createBankReconciliation(reconciliation: InsertBankReconciliation): Promise<BankReconciliation> {
     return await db.transaction(async (tx) => {
-      await tx
-        .delete(bankReconciliations)
-        .where(
-          and(
-            eq(bankReconciliations.bankAccountId, reconciliation.bankAccountId),
-            eq(bankReconciliations.status, 'in_progress')
-          )
-        );
+      // Serialize starts per account. Never replace earlier drafts.
+      await tx.select({ id: bankAccounts.id }).from(bankAccounts)
+        .where(eq(bankAccounts.id, reconciliation.bankAccountId)).for("update");
+      const [existing] = await tx.select({ id: bankReconciliations.id }).from(bankReconciliations)
+        .where(and(eq(bankReconciliations.bankAccountId, reconciliation.bankAccountId),
+          sql`${bankReconciliations.statementDate}::date = ${reconciliation.statementDate.toISOString().slice(0, 10)}::date`))
+        .limit(1);
+      if (existing) throw new JournalBankConflict("This statement already exists. Open it in Reconciliation History.");
 
       const [newReconciliation] = await tx.insert(bankReconciliations).values(reconciliation).returning();
       return newReconciliation;
@@ -3539,7 +3539,7 @@ export class DatabaseStorage implements IStorage {
         throw new JournalBankConflict("Cleared transactions no longer match the statement balance. Refresh and review the reconciliation.");
       const [updated] = await tx
         .update(bankReconciliations)
-        .set({ status: 'completed', completedAt: new Date(), completedByUserId: userId, updatedAt: new Date() })
+        .set({ status: 'completed', clearedBalance: (endingCents / 100).toFixed(2), difference: '0.00', completedAt: new Date(), completedByUserId: userId, updatedAt: new Date() })
         .where(eq(bankReconciliations.id, id))
         .returning();
 
