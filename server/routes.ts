@@ -403,26 +403,6 @@ export async function registerRoutes(
 
   (async () => {
     try {
-      const staleResult = await db.execute(sql`
-        DELETE FROM bank_reconciliations
-        WHERE status = 'in_progress'
-          AND id NOT IN (
-            SELECT MAX(id) FROM bank_reconciliations
-            WHERE status = 'in_progress'
-            GROUP BY bank_account_id
-          )
-      `);
-      const count = staleResult.rowCount ?? 0;
-      if (count > 0) {
-        console.log(`[Data Fix] Cleaned up ${count} stale in-progress reconciliation records`);
-      }
-    } catch (err: any) {
-      console.log('[Data Fix] Stale reconciliation cleanup skipped:', err?.message);
-    }
-  })();
-
-  (async () => {
-    try {
       const allBankAccounts = await storage.getBankAccounts();
       for (const account of allBankAccounts) {
         await recalculateAccountBalance(account.id);
@@ -6860,6 +6840,7 @@ export async function registerRoutes(
       const reconciliation = await storage.createBankReconciliation(parsed);
       res.status(201).json(reconciliation);
     } catch (error) {
+      if (error instanceof JournalBankConflict) return res.status(409).json({ message: error.message });
       if (error instanceof ZodError) {
         return res.status(400).json({ message: "Invalid input", errors: error.errors });
       }
