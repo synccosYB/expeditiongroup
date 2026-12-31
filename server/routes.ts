@@ -222,9 +222,12 @@ export async function registerRoutes(
     console.error('[Data Fix] Error recovering orphaned notes:', err);
   });
 
+  // Legacy accounting repairs are not safe on production restarts.
+  const allowLegacyRepairs = process.env.NODE_ENV !== "production" && process.env.REPLIT_DEPLOYMENT !== "1";
   db.execute(sql`ALTER TABLE bank_transactions ADD COLUMN IF NOT EXISTS linked_transaction_id INTEGER`)
     .then(() => {
       console.log('[Data Fix] Ensured linked_transaction_id column exists');
+      if (!allowLegacyRepairs) return;
       return db.execute(sql`
         WITH transfer_txns AS (
           SELECT bt.id, bt.bank_account_id, bt.transfer_to_bank_account_id, bt.amount, bt.transaction_date
@@ -261,6 +264,7 @@ export async function registerRoutes(
     .then(() => console.log('[Schema] Ensured last_activity_at column exists on bank_reconciliations'))
     .catch((err: any) => console.log('[Schema] last_activity_at column check:', err?.message));
 
+  if (allowLegacyRepairs) {
   db.execute(sql`UPDATE invoices SET invoice_number = 'INV-2026-0069' WHERE invoice_number = 'INV-1772133028576'`)
     .then(() => console.log('[Data Fix] Corrected malformed invoice number INV-1772133028576 -> INV-2026-0069'))
     .catch((err: any) => console.log('[Data Fix] Invoice number fix skipped:', err?.message));
@@ -275,6 +279,7 @@ export async function registerRoutes(
     `);
     console.log('[Data Fix] Corrected bill #2 balance after orphaned payment cleanup');
   }).catch((err: any) => console.log('[Data Fix] Bill balance fix skipped:', err?.message));
+  }
 
   await db.execute(sql`CREATE TABLE IF NOT EXISTS invoice_portal_access (
     invoice_id integer PRIMARY KEY REFERENCES invoices(id) ON DELETE CASCADE,
@@ -329,6 +334,7 @@ export async function registerRoutes(
     } catch (error) { next(error); }
   });
 
+  if (allowLegacyRepairs) {
   db.execute(sql`
     INSERT INTO accounts (code, name, description, account_type, account_subtype, is_active)
     SELECT * FROM (VALUES
@@ -455,6 +461,7 @@ export async function registerRoutes(
       console.log('[Data Fix] Invoice item linking skipped:', err?.message);
     }
   })();
+  }
 
   (async () => {
     try {
