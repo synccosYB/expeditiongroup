@@ -33,7 +33,8 @@ function safeFormatDate(dateValue: string | Date | null | undefined, formatStr: 
   }
 }
 
-const OUTGOING_TYPES = ["check", "payment", "expense", "bill_payment", "transfer"];
+const incoming = (t: BankTransaction) => t.transactionType === "deposit" || t.transactionType === "refund";
+const cents = (value: string) => Math.round(Number(value) * 100);
 
 export default function ReconciliationDetail() {
   const { id } = useParams<{ id: string }>();
@@ -54,7 +55,7 @@ export default function ReconciliationDetail() {
     enabled: !!id,
   });
 
-  const { data: allReconciliations } = useQuery<BankReconciliation[]>({
+  const { data: allReconciliations, isLoading: loadingHistory } = useQuery<BankReconciliation[]>({
     queryKey: ["/api/bank-accounts", reconciliation?.bankAccountId, "reconciliations"],
     enabled: !!reconciliation?.bankAccountId,
   });
@@ -96,21 +97,12 @@ export default function ReconciliationDetail() {
     onError: (error) => toast({ title: "Unable to undo reconciliation", description: error instanceof Error ? error.message : "The latest reconciliation could not be undone.", variant: "destructive" }),
   });
 
-  const openingBalance = (() => {
-    if (!allReconciliations || !reconciliation) return "0";
-    const completed = allReconciliations
-      .filter((r) => r.status === "completed" && r.id !== reconciliation.id)
-      .sort((a, b) => new Date(b.statementDate).getTime() - new Date(a.statementDate).getTime());
-    const previous = completed.find(
-      (r) => new Date(r.statementDate).getTime() < new Date(reconciliation.statementDate).getTime()
-    );
-    if (previous) return previous.statementEndingBalance;
-    const statementEnding = parseFloat(reconciliation.statementEndingBalance);
-    const txnTotal = (transactions || []).reduce((sum, t) => sum + parseFloat(t.amount || "0"), 0);
-    return (statementEnding - txnTotal).toFixed(2);
-  })();
+  const account = useQuery<{ accountType: string }>({
+    queryKey: ["/api/bank-accounts", reconciliation?.bankAccountId],
+    enabled: !!reconciliation?.bankAccountId,
+  });
 
-  if (isLoadingRec || isLoadingTxns) {
+  if (isLoadingRec || isLoadingTxns || (reconciliation && (account.isLoading || loadingHistory))) {
     return (
       <div className="flex items-center justify-center h-64" data-testid="loading-reconciliation-detail">
         <Loader2 className="h-8 w-8 animate-spin" />
@@ -130,15 +122,24 @@ export default function ReconciliationDetail() {
     );
   }
 
-  const checksAndPayments = (transactions || []).filter(
-    (t) => OUTGOING_TYPES.includes(t.transactionType) || parseFloat(t.amount || "0") < 0
-  );
-  const depositsAndCredits = (transactions || []).filter(
-    (t) => !OUTGOING_TYPES.includes(t.transactionType) && parseFloat(t.amount || "0") >= 0
-  );
-
-  const checksTotal = checksAndPayments.reduce((sum, t) => sum + parseFloat(t.amount || "0"), 0);
-  const depositsTotal = depositsAndCredits.reduce((sum, t) => sum + parseFloat(t.amount || "0"), 0);
+  if (!transactions || !allReconciliations || !account.data) {
+    return <p className="p-6">Unable to verify balances. Reload the statement.</p>;
+  }
+  const checksAndPayments = transactions.filter(t => !incoming(t));
+  const depositsAndCredits = transactions.filter(incoming);
+  const total = (rows: BankTransaction[]) => rows.reduce((sum, t) => sum + cents(t.amount), 0);
+  const payments = total(checksAndPayments);
+  const deposits = total(depositsAndCredits);
+  const checksTotal = payments / 100;
+  const depositsTotal = deposits / 100;
+  const movement = (deposits - payments) * (account.data.accountType === "credit_card" ? -1 : 1);
+  const previous = allReconciliations.filter(r => r.status === "completed" &&
+    new Date(r.statementDate).getTime() < new Date(reconciliation.statementDate).getTime())
+    .sort((a,b) => new Date(b.statementDate).getTime() - new Date(a.statementDate).getTime())[0];
+  const ending = cents(reconciliation.statementEndingBalance);
+  const opening = previous ? cents(previous.statementEndingBalance) : ending - movement;
+  const cleared = opening + movement;
+  const delta = ending - cleared;
 
   return (
     <div className="p-6 space-y-6 max-w-6xl mx-auto" data-testid="reconciliation-detail-page">
@@ -208,11 +209,11 @@ export default function ReconciliationDetail() {
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-4">
         <Card data-testid="card-opening-balance">
           <CardHeader className="pb-2">
-            <CardDescription>Opening Balance</CardDescription>
+            <CardDescription>Opening Balance{!previous && " (inferred)"}</CardDescription>
           </CardHeader>
           <CardContent>
             <p className="text-2xl font-bold" data-testid="text-opening-balance">
-              ${parseFloat(openingBalance).toLocaleString("en-US", { minimumFractionDigits: 2 })}
+              ${(opening / 100).toLocaleString("en-US", { minimumFractionDigits: 2 })}
             </p>
           </CardContent>
         </Card>
@@ -234,18 +235,18 @@ export default function ReconciliationDetail() {
           </CardHeader>
           <CardContent>
             <p className="text-2xl font-bold" data-testid="text-cleared-balance">
-              ${parseFloat(reconciliation.clearedBalance || "0").toLocaleString("en-US", { minimumFractionDigits: 2 })}
+              ${(cleared / 100).toLocaleString("en-US", { minimumFractionDigits: 2 })}
             </p>
           </CardContent>
         </Card>
 
         <Card data-testid="card-difference">
           <CardHeader className="pb-2">
-            <CardDescription>Difference</CardDescription>
+            <CardDescription>Difference{!previous ? " (inferred)" : delta !== 0 ? " (review required)" : ""}</CardDescription>
           </CardHeader>
           <CardContent>
             <p className="text-2xl font-bold" data-testid="text-difference">
-              ${parseFloat(reconciliation.difference || "0").toLocaleString("en-US", { minimumFractionDigits: 2 })}
+              ${(delta / 100).toLocaleString("en-US", { minimumFractionDigits: 2 })}
             </p>
           </CardContent>
         </Card>
