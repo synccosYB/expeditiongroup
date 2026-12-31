@@ -91,12 +91,13 @@ interface TransactionColumnProps {
   title: string;
   transactions: TransactionWithRelations[];
   selectedTransactions: Set<number>;
+  saving: boolean;
   onToggleCleared: (id: number) => void;
   onNavigate: (path: string) => void;
   isCleared: boolean;
 }
 
-function TransactionColumn({ title, transactions, selectedTransactions, onToggleCleared, onNavigate, isCleared }: TransactionColumnProps) {
+function TransactionColumn({ title, transactions, selectedTransactions, saving, onToggleCleared, onNavigate, isCleared }: TransactionColumnProps) {
   const subtotal = transactions.reduce((sum, t) => {
     return sum + parseFloat(t.amount || "0");
   }, 0);
@@ -148,6 +149,7 @@ function TransactionColumn({ title, transactions, selectedTransactions, onToggle
                         >
                           <TableCell onClick={(e) => e.stopPropagation()}>
                             <Checkbox
+                              disabled={saving}
                               checked={selectedTransactions.has(transaction.id)}
                               onCheckedChange={() => onToggleCleared(transaction.id)}
                               data-testid={`checkbox-${isCleared ? "unclear" : "clear"}-${transaction.id}`}
@@ -204,7 +206,6 @@ export default function BankReconciliationPage() {
   const [statementEndingBalance, setStatementEndingBalance] = useState("");
   const [isReconciling, setIsReconciling] = useState(false);
   const [activeReconciliation, setActiveReconciliation] = useState<BankReconciliation | null>(null);
-  const [selectedTransactions, setSelectedTransactions] = useState<Set<number>>(new Set());
   const [notes, setNotes] = useState("");
   const [showConfirmDialog, setShowConfirmDialog] = useState(false);
 
@@ -213,7 +214,7 @@ export default function BankReconciliationPage() {
     enabled: accountId > 0,
   });
 
-  const { data: transactions, isLoading: isLoadingTransactions } = useQuery<TransactionWithRelations[]>({
+  const { data: accountTransactions, isLoading: isLoadingTransactions } = useQuery<TransactionWithRelations[]>({
     queryKey: ["/api/bank-accounts", accountId, "transactions", { excludeReconciled: isReconciling }],
     refetchInterval: LIST_PAGE_REFETCH_INTERVAL_MS,
     refetchOnWindowFocus: "always",
@@ -227,6 +228,8 @@ export default function BankReconciliationPage() {
     },
     enabled: accountId > 0,
   });
+
+  const selectedTransactions = new Set<number>(accountTransactions?.filter(t => t.isCleared).map(t => t.id));
 
   const { data: reconciliations, isLoading: isLoadingReconciliations } = useQuery<BankReconciliation[]>({
     queryKey: ["/api/bank-accounts", accountId, "reconciliations"],
@@ -272,7 +275,6 @@ export default function BankReconciliationPage() {
       const reconciliation = await response.json();
       setActiveReconciliation(reconciliation);
       setIsReconciling(true);
-      initializeSelectedTransactions();
       queryClient.invalidateQueries({ queryKey: ["/api/bank-accounts", accountId, "reconciliations"] });
       toast({ title: "Reconciliation started" });
     },
@@ -301,7 +303,7 @@ export default function BankReconciliationPage() {
       return await apiRequest("PATCH", `/api/bank-transactions/${id}`, { isCleared });
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["/api/bank-accounts", accountId, "transactions"] });
+      return queryClient.invalidateQueries({ queryKey: ["/api/bank-accounts", accountId, "transactions"] });
     },
     onError: (error) => {
       if (isUnauthorizedError(error)) {
@@ -333,7 +335,6 @@ export default function BankReconciliationPage() {
       queryClient.invalidateQueries({ queryKey: ["/api/bank-accounts", accountId] });
       setIsReconciling(false);
       setActiveReconciliation(null);
-      setSelectedTransactions(new Set());
       setShowConfirmDialog(false);
       toast({ title: "Reconciliation completed successfully!" });
     },
@@ -356,18 +357,6 @@ export default function BankReconciliationPage() {
       });
     },
   });
-
-  const initializeSelectedTransactions = () => {
-    if (transactions) {
-      const clearedIds = new Set<number>();
-      transactions.forEach(t => {
-        if (t.isCleared) {
-          clearedIds.add(t.id);
-        }
-      });
-      setSelectedTransactions(clearedIds);
-    }
-  };
 
   const handleStartReconciliation = () => {
     if (!statementDate) {
@@ -402,30 +391,13 @@ export default function BankReconciliationPage() {
   };
 
   const handleToggleCleared = (transactionId: number) => {
-    const previousSelected = new Set(selectedTransactions);
-    const newSelected = new Set(selectedTransactions);
-    const isNowCleared = !newSelected.has(transactionId);
-    
-    if (isNowCleared) {
-      newSelected.add(transactionId);
-    } else {
-      newSelected.delete(transactionId);
-    }
-    setSelectedTransactions(newSelected);
-    updateTransactionMutation.mutate(
-      { id: transactionId, isCleared: isNowCleared },
-      {
-        onError: () => {
-          setSelectedTransactions(previousSelected);
-        },
-      }
-    );
+    if (updateTransactionMutation.isPending || completeReconciliationMutation.isPending) return;
+    updateTransactionMutation.mutate({ id: transactionId, isCleared: !selectedTransactions.has(transactionId) });
   };
 
   const handleCancelReconciliation = () => {
     setIsReconciling(false);
     setActiveReconciliation(null);
-    setSelectedTransactions(new Set());
     setStatementEndingBalance("");
     toast({ title: "Reconciliation cancelled" });
   };
@@ -451,21 +423,20 @@ export default function BankReconciliationPage() {
   const openingBalance = parseFloat(bankAccount?.openingBalance || "0");
   const isCreditCard = bankAccount?.accountType === "credit_card";
 
-  const clearedBalance = transactions?.reduce((sum, t) => {
-    if (selectedTransactions.has(t.id)) {
-      const amount = parseFloat(t.amount || "0");
-      if (t.transactionType === "deposit" || t.transactionType === "refund") {
-        return isCreditCard ? sum - amount : sum + amount;
-      } else if (t.transactionType === "withdrawal" || t.transactionType === "transfer" || t.transactionType === "check" || t.transactionType === "payment") {
-        return isCreditCard ? sum + amount : sum - amount;
-      }
-    }
-    return sum;
-  }, openingBalance) ?? openingBalance;
-
-  const statementBalance = parseFloat(statementEndingBalance || "0");
-  const rawDifference = (statementBalance - clearedBalance).toFixed(2);
-  const difference = rawDifference === "-0.00" ? "0.00" : rawDifference;
+  // Match completeBankReconciliation's cutoff and integer-cent arithmetic.
+  const transactions = accountTransactions?.filter(t =>
+    !t.isReconciled && activeReconciliation &&
+    new Date(t.transactionDate).getTime() <= new Date(activeReconciliation.statementDate).getTime()
+  );
+  const clearedCents = (transactions ?? []).reduce((sum, t) => {
+    if (!selectedTransactions.has(t.id)) return sum;
+    const credit = t.transactionType === "deposit" || t.transactionType === "refund";
+    const cents = Math.round(Number(t.amount) * 100);
+    return sum + (credit !== isCreditCard ? cents : -cents);
+  }, Math.round(openingBalance * 100));
+  const clearedBalance = clearedCents / 100;
+  const statementBalance = Number(statementEndingBalance || 0);
+  const difference = ((Math.round(statementBalance * 100) - clearedCents) / 100).toFixed(2);
 
   const unclearedTransactions = transactions?.filter(t => !selectedTransactions.has(t.id)) || [];
   const clearedTransactionsList = transactions?.filter(t => selectedTransactions.has(t.id)) || [];
@@ -565,7 +536,7 @@ export default function BankReconciliationPage() {
           <Card>
             <CardHeader>
               <CardTitle>Reconciliation History</CardTitle>
-              <CardDescription>Previous reconciliations for this account</CardDescription>
+              <CardDescription>All statements ({reconciliations?.length ?? 0}) · Select a statement to review or resume it.</CardDescription>
             </CardHeader>
             <CardContent>
               {isLoadingReconciliations ? (
@@ -574,7 +545,7 @@ export default function BankReconciliationPage() {
                 </div>
               ) : reconciliations && reconciliations.length > 0 ? (
                 <div className="space-y-3">
-                  {reconciliations.slice(0, 5).map((rec) => (
+                  {reconciliations.map((rec) => (
                     <div
                       key={rec.id}
                       className="flex items-center justify-between p-3 border rounded-lg cursor-pointer hover:bg-muted/50 transition-colors"
@@ -588,7 +559,6 @@ export default function BankReconciliationPage() {
                           setStatementEndingBalance(rec.statementEndingBalance);
                           setNotes(rec.notes || "");
                           setIsReconciling(true);
-                          initializeSelectedTransactions();
                         }
                       }}
                     >
@@ -597,7 +567,7 @@ export default function BankReconciliationPage() {
                           {safeFormatDate(rec.statementDate, "MMM d, yyyy")}
                         </p>
                         <p className="text-sm text-muted-foreground">
-                          Balance: ${parseFloat(rec.statementEndingBalance).toLocaleString("en-US", { minimumFractionDigits: 2 })}
+                          Statement balance: ${parseFloat(rec.statementEndingBalance).toLocaleString("en-US", { minimumFractionDigits: 2 })}
                         </p>
                       </div>
                       <div className="flex items-center gap-2">
@@ -693,7 +663,7 @@ export default function BankReconciliationPage() {
 
           <div className="flex justify-between items-center">
             <p className="text-muted-foreground">
-              Mark transactions as cleared to match your bank statement
+              Review transactions through {safeFormatDate(activeReconciliation?.statementDate, "MMM d, yyyy")} and confirm completion when the difference is $0.00.
             </p>
             <div className="flex gap-2">
               <Button variant="outline" onClick={handleCancelReconciliation} data-testid="button-cancel-reconciliation">
@@ -702,7 +672,7 @@ export default function BankReconciliationPage() {
               </Button>
               <Button
                 onClick={handleCompleteReconciliation}
-                disabled={difference !== "0.00" || completeReconciliationMutation.isPending}
+                disabled={!transactions || updateTransactionMutation.isPending || difference !== "0.00" || completeReconciliationMutation.isPending}
                 data-testid="button-complete-reconciliation"
               >
                 {completeReconciliationMutation.isPending ? (
@@ -738,6 +708,7 @@ export default function BankReconciliationPage() {
                   title={isCreditCard ? "Charges" : "Checks and Payments"}
                   transactions={unclearedOutgoing}
                   selectedTransactions={selectedTransactions}
+                  saving={updateTransactionMutation.isPending || completeReconciliationMutation.isPending}
                   onToggleCleared={handleToggleCleared}
                   onNavigate={setLocation}
                   isCleared={false}
@@ -746,6 +717,7 @@ export default function BankReconciliationPage() {
                   title={isCreditCard ? "Payments and Credits" : "Deposits and Other Credits"}
                   transactions={unclearedIncoming}
                   selectedTransactions={selectedTransactions}
+                  saving={updateTransactionMutation.isPending || completeReconciliationMutation.isPending}
                   onToggleCleared={handleToggleCleared}
                   onNavigate={setLocation}
                   isCleared={false}
@@ -765,6 +737,7 @@ export default function BankReconciliationPage() {
                   title={isCreditCard ? "Charges" : "Checks and Payments"}
                   transactions={clearedOutgoing}
                   selectedTransactions={selectedTransactions}
+                  saving={updateTransactionMutation.isPending || completeReconciliationMutation.isPending}
                   onToggleCleared={handleToggleCleared}
                   onNavigate={setLocation}
                   isCleared={true}
@@ -773,6 +746,7 @@ export default function BankReconciliationPage() {
                   title={isCreditCard ? "Payments and Credits" : "Deposits and Other Credits"}
                   transactions={clearedIncoming}
                   selectedTransactions={selectedTransactions}
+                  saving={updateTransactionMutation.isPending || completeReconciliationMutation.isPending}
                   onToggleCleared={handleToggleCleared}
                   onNavigate={setLocation}
                   isCleared={true}
