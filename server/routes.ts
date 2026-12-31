@@ -152,6 +152,7 @@ async function recalculateAccountBalance(bankAccountId: number): Promise<void> {
 
   const computedBalance = openingBalance + totalCredits - totalDebits;
 
+  if (bankAccount.currentBalance === computedBalance.toFixed(2)) return;
   await storage.updateBankAccount(bankAccountId, {
     currentBalance: computedBalance.toFixed(2),
   });
