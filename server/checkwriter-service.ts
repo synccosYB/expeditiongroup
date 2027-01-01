@@ -1,3 +1,4 @@
+import { isPurchaseAccount } from "@shared/purchase-accounts";
 import { and, eq, sql } from "drizzle-orm";
 import { bankAccounts, bankTransactions, billPayments, bills, vendors, accounts, expenses } from "@shared/schema";
 import { moneyToCents, validateCheckPayment, type CheckDetails, type CheckRequest } from "@shared/checkwriter";
@@ -46,7 +47,7 @@ export async function issueCheck(database: Database, input: CheckRequest, actor:
     if (vendorId && (!vendor || vendor.isActive === false)) throw new CheckError("Select an active vendor");
     if (!bill) {
       const [category] = categoryId ? await tx.select().from(accounts).where(eq(accounts.id, categoryId)) : [];
-      if (!category?.isActive || category.accountType !== "expense") throw new CheckError(expense ? "Set an active expense category on the original expense first" : "Select an active expense account for the standalone check");
+      if (!category || !isPurchaseAccount(category)) throw new CheckError(expense ? "Set an active expense or asset category on the original expense first" : "Select an active expense or asset account for the standalone check");
     }
     const payee = vendor?.name || input.payee?.trim();
     if (!payee) throw new CheckError("Enter a payee");

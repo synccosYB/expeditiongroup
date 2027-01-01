@@ -46,7 +46,7 @@ test("PostgreSQL check payment lifecycle", async t => {
   await t.test("duplicate numbers and invalid categories cannot create another payment", async () => {
     const before = (await database.select().from(bankTransactions)).length;
     await assert.rejects(() => issueCheck(serviceDb, input("100"), "admin"), /already been used/);
-    await assert.rejects(() => issueCheck(serviceDb, input("102", { accountId: 999999 }), "admin"), /expense account/);
+    await assert.rejects(() => issueCheck(serviceDb, input("102", { accountId: 999999 }), "admin"), /expense or asset account/);
     assert.equal((await database.select().from(bankTransactions)).length, before);
   });
   await t.test("vendor mismatch and overpayment leave the bill unchanged", async () => {
@@ -224,6 +224,24 @@ test("PostgreSQL check payment lifecycle", async t => {
     assert.equal((await database.select().from(bankTransactions)).length, count);
     const [retained] = await database.select().from(expenses).where(eq(expenses.id, original.id)); assert.deepEqual(retained, original);
     await pg.exec("DROP TRIGGER fail_expense_link ON expenses; DROP FUNCTION fail_expense_link();");
+  });
+  await t.test("asset checks preserve category and reject inactive and revenue accounts", async () => {
+    const [asset, revenue] = await database.insert(accounts).values([
+      { code: "1002", name: "Computer Equipment", accountType: "asset", isActive: true },
+      { code: "4001", name: "Sales", accountType: "revenue", isActive: true },
+    ]).returning();
+    const direct = await issueCheck(serviceDb, input("920", { accountId: asset.id }), "admin");
+    const rows = await database.select().from(expenses).where(eq(expenses.bankTransactionId, direct.transaction.id));
+    assert.equal(rows.length, 1);
+    assert.equal(rows[0].accountId, asset.id);
+    const original = await newExpense({ accountId: asset.id });
+    const linked = await issueCheck(serviceDb, input("921", { accountId: asset.id, expenseId: original.id }), "admin");
+    const linkedRows = await database.select().from(expenses).where(eq(expenses.bankTransactionId, linked.transaction.id));
+    assert.deepEqual(linkedRows.map(row => row.id), [original.id]);
+    await database.update(accounts).set({ isActive: false }).where(eq(accounts.id, asset.id));
+    for (const accountId of [asset.id, revenue.id]) {
+      await assert.rejects(issueCheck(serviceDb, input("922", { accountId }), "admin"), /expense or asset account/);
+    }
   });
   await t.test("failure after register insertion rolls back the expense and bank balance", async () => {
     await pg.exec("CREATE FUNCTION fail_expense() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'injected expense failure'; END $$; CREATE TRIGGER fail_expense_insert BEFORE INSERT ON expenses FOR EACH ROW EXECUTE FUNCTION fail_expense();");
