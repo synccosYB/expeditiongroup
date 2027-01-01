@@ -688,8 +688,16 @@ export default function Bills() {
     }).format(num);
   };
 
+  // Use the same net amount as payment history, including applied credits.
+  // Preserve non-posted states and never reopen a stored paid bill here.
+  const billStatus = (bill: BillWithRelations) => {
+    if ((bill.status === "partial" || bill.status === "pending") &&
+        Number(bill.total) > 0 && billBalanceCents(bill) <= 0) return "paid";
+    return bill.status;
+  };
+
   const getStatusBadge = (bill: BillWithRelations) => {
-    switch (bill.status) {
+    switch (billStatus(bill)) {
       case "paid":
         return <Badge variant="default">Paid</Badge>;
       case "partial":
@@ -1143,7 +1151,7 @@ export default function Bills() {
                       <p className="font-medium text-lg">
                         {formatCurrency(bill?.total || "0")}
                       </p>
-                      {bill?.status !== "paid" && parseFloat(bill?.amountPaid || "0") > 0 && (
+                      {billStatus(bill) !== "paid" && parseFloat(bill?.amountPaid || "0") > 0 && (
                         <p className="text-xs text-muted-foreground">
                           Balance: {formatCurrency((billBalanceCents(bill) / 100).toFixed(2))}
                         </p>
@@ -1162,7 +1170,7 @@ export default function Bills() {
                             View Details
                           </Link>
                         </DropdownMenuItem>
-                        {bill.status !== "paid" && bill.status !== "draft" && bill.status !== "void" && (
+                        {billStatus(bill) !== "paid" && bill.status !== "draft" && bill.status !== "void" && (
                           <DropdownMenuItem onSelect={() => {
                             paymentRequestId.current = crypto.randomUUID();
                             setPayingBill(bill);
