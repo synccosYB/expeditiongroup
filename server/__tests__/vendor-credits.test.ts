@@ -237,7 +237,7 @@ test("vendor credit PostgreSQL lifecycle and integration", async (t) => {
       assert.equal((await database.select().from(bankTransactions)).length, 0);
       await assert.rejects(
         create("10", { accountId: income.id }),
-        /expense category/,
+        /expense or asset category/,
       );
       await assert.rejects(create("10", { vendorId: 999999 }), /active vendor/);
     },
@@ -679,6 +679,17 @@ test("vendor credit PostgreSQL lifecycle and integration", async (t) => {
       await mutateBillExpense(serviceDb, "delete", expense.id);
     },
   );
+  await t.test("asset credits retain the original category without moving cash", async () => {
+    const [asset] = await database.insert(accounts).values({
+      code: "1002", name: "Computer Equipment", accountType: "asset", isActive: true,
+    }).returning();
+    const before = await database.select().from(bankTransactions);
+    const credit = await create("42.25", { accountId: asset.id });
+    assert.equal(credit.accountId, asset.id);
+    assert.deepEqual(await database.select().from(bankTransactions), before);
+    await database.update(accounts).set({ isActive: false }).where(eq(accounts.id, asset.id));
+    await assert.rejects(create("1", { accountId: asset.id }), /expense or asset category/);
+  });
   await pg.close();
 });
 

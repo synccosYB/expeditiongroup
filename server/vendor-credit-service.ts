@@ -1,3 +1,4 @@
+import { isPurchaseAccount } from "@shared/purchase-accounts";
 import { eq, sql } from "drizzle-orm";
 import {
   accounts,
@@ -112,8 +113,8 @@ export async function createVendorCredit(
       .where(eq(accounts.id, input.accountId));
     if (!vendor?.isActive)
       throw new VendorCreditError("Select an active vendor");
-    if (!account?.isActive || account.accountType !== "expense")
-      throw new VendorCreditError("Select the original expense category");
+    if (!account || !isPurchaseAccount(account))
+      throw new VendorCreditError("Select the original expense or asset category");
     const [credit] = await tx
       .insert(vendorCredits)
       .values({

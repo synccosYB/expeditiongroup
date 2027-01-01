@@ -1,3 +1,4 @@
+import { isPurchaseAccount } from "@shared/purchase-accounts";
 import { useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link } from "wouter";
@@ -403,7 +404,7 @@ export default function VendorCredits() {
             </DialogTitle>
             <DialogDescription>
               {mode?.kind === "create"
-                ? "Choose the original expense category. After saving, apply the credit to a bill or record a refund."
+                ? "Choose the original expense or asset category. After saving, apply the credit to a bill or record a refund."
                 : `${mode?.credit.vendorName} · Available ${currency(mode?.credit.available || 0)}. ${mode?.kind === "refund" ? "Record money already received. This does not initiate a bank transfer." : "This reduces the bill balance without creating a bank payment."}`}
             </DialogDescription>
           </DialogHeader>
@@ -423,10 +424,13 @@ export default function VendorCredits() {
                 )}
                 {select(
                   "accountId",
-                  "Expense category",
-                  accounts.filter(
-                    (a) => a.isActive && a.accountType === "expense",
-                  ),
+                  "Category",
+                  accounts.filter(isPurchaseAccount).map((account) => ({
+                    id: account.id,
+                    name: account.accountType === "asset"
+                      ? `${account.code} – ${account.name} (Asset)`
+                      : account.name,
+                  })),
                 )}
               </>
             )}
