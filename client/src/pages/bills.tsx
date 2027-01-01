@@ -1,3 +1,4 @@
+import { isPurchaseAccount } from "@/lib/purchase-accounts";
 import { useState, useRef, useEffect, useMemo } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
@@ -704,7 +705,7 @@ export default function Bills() {
   };
 
   const activeVendors = useMemo(() => vendors?.filter(v => v.isActive), [vendors]);
-  const billAccounts = useMemo(() => accounts?.filter(a => (a.accountType === "expense" || a.accountType === "asset") && a.isActive), [accounts]);
+  const purchaseAccounts = useMemo(() => accounts?.filter(isPurchaseAccount), [accounts]);
   const activeBankAccounts = useMemo(() => bankAccounts?.filter(a => a.isActive), [bankAccounts]);
   const activeClients = useMemo(() => clients?.filter(c => c.status === "active"), [clients]);
 
@@ -870,7 +871,7 @@ export default function Bills() {
                                   </SelectTrigger>
                                 </FormControl>
                                 <SelectContent>
-                                  {billAccounts?.map((account) => (
+                                  {purchaseAccounts?.map((account) => (
                                     <SelectItem key={account.id} value={account.id.toString()}>
                                       {account.accountType === "asset" ? `${account.code} – ${account.name} (Asset)` : account.name}
                                     </SelectItem>
