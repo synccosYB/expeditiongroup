@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useQuery, useMutation } from "@tanstack/react-query";
+import { useQuery, useMutation, useMutationState } from "@tanstack/react-query";
 import { queryClient, apiErrorMessage, apiRequest, LIST_PAGE_REFETCH_INTERVAL_MS } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { useParams, useLocation } from "wouter";
@@ -92,12 +92,13 @@ interface TransactionColumnProps {
   transactions: TransactionWithRelations[];
   selectedTransactions: Set<number>;
   saving: boolean;
+  pendingIds: Set<number>;
   onToggleCleared: (id: number) => void;
   onNavigate: (path: string) => void;
   isCleared: boolean;
 }
 
-function TransactionColumn({ title, transactions, selectedTransactions, saving, onToggleCleared, onNavigate, isCleared }: TransactionColumnProps) {
+function TransactionColumn({ title, transactions, selectedTransactions, pendingIds, saving, onToggleCleared, onNavigate, isCleared }: TransactionColumnProps) {
   const subtotal = transactions.reduce((sum, t) => {
     return sum + parseFloat(t.amount || "0");
   }, 0);
@@ -149,7 +150,7 @@ function TransactionColumn({ title, transactions, selectedTransactions, saving, 
                         >
                           <TableCell onClick={(e) => e.stopPropagation()}>
                             <Checkbox
-                              disabled={saving}
+                              disabled={saving || pendingIds.has(transaction.id)}
                               checked={selectedTransactions.has(transaction.id)}
                               onCheckedChange={() => onToggleCleared(transaction.id)}
                               data-testid={`checkbox-${isCleared ? "unclear" : "clear"}-${transaction.id}`}
@@ -229,7 +230,23 @@ export default function BankReconciliationPage() {
     enabled: accountId > 0,
   });
 
+  // Keep pending choices separate from server data so a background refresh
+  // cannot undo a click, and a failed save rolls back just that row.
+  type Clearance = { id: number; isCleared: boolean };
+  const transactionKey = ["/api/bank-accounts", accountId, "transactions"];
+  const clearanceKey = [...transactionKey, "clearance"];
+  const pending = useMutationState<Clearance>({
+    filters: { mutationKey: clearanceKey, status: "pending" },
+    select: mutation => mutation.state.variables as Clearance,
+  });
+  const pendingIds = new Set(pending.map(change => change.id));
+  const savingChanges = pending.length > 0;
   const selectedTransactions = new Set<number>(accountTransactions?.filter(t => t.isCleared).map(t => t.id));
+
+  for (const change of pending) {
+    if (change.isCleared) selectedTransactions.add(change.id);
+    else selectedTransactions.delete(change.id);
+  }
 
   const { data: reconciliations, isLoading: isLoadingReconciliations } = useQuery<BankReconciliation[]>({
     queryKey: ["/api/bank-accounts", accountId, "reconciliations"],
@@ -299,11 +316,16 @@ export default function BankReconciliationPage() {
   });
 
   const updateTransactionMutation = useMutation({
+    mutationKey: clearanceKey,
+    retry: false,
     mutationFn: async ({ id, isCleared }: { id: number; isCleared: boolean }) => {
       return await apiRequest("PATCH", `/api/bank-transactions/${id}`, { isCleared });
     },
-    onSuccess: () => {
-      return queryClient.invalidateQueries({ queryKey: ["/api/bank-accounts", accountId, "transactions"] });
+    onSuccess: async (_, change) => {
+      await queryClient.cancelQueries({ queryKey: transactionKey });
+      queryClient.setQueriesData<TransactionWithRelations[]>({ queryKey: transactionKey }, rows =>
+        rows?.map(row => row.id === change.id ? { ...row, isCleared: change.isCleared } : row)
+      );
     },
     onError: (error) => {
       if (isUnauthorizedError(error)) {
@@ -318,8 +340,8 @@ export default function BankReconciliationPage() {
         return;
       }
       toast({
-        title: "Error",
-        description: "Failed to update transaction",
+        title: "Clearance could not be confirmed",
+        description: "Check the transaction again before completing reconciliation.",
         variant: "destructive",
       });
     },
@@ -391,7 +413,7 @@ export default function BankReconciliationPage() {
   };
 
   const handleToggleCleared = (transactionId: number) => {
-    if (updateTransactionMutation.isPending || completeReconciliationMutation.isPending) return;
+    if (pendingIds.has(transactionId) || completeReconciliationMutation.isPending) return;
     updateTransactionMutation.mutate({ id: transactionId, isCleared: !selectedTransactions.has(transactionId) });
   };
 
@@ -415,7 +437,7 @@ export default function BankReconciliationPage() {
   };
 
   const confirmComplete = () => {
-    if (activeReconciliation) {
+    if (activeReconciliation && !savingChanges && difference === "0.00") {
       completeReconciliationMutation.mutate(activeReconciliation.id);
     }
   };
@@ -666,13 +688,14 @@ export default function BankReconciliationPage() {
               Review transactions through {safeFormatDate(activeReconciliation?.statementDate, "MMM d, yyyy")} and confirm completion when the difference is $0.00.
             </p>
             <div className="flex gap-2">
-              <Button variant="outline" onClick={handleCancelReconciliation} data-testid="button-cancel-reconciliation">
+              {savingChanges && <span role="status" className="text-sm text-muted-foreground">Saving {pending.length}…</span>}
+              <Button variant="outline" disabled={savingChanges} onClick={handleCancelReconciliation} data-testid="button-cancel-reconciliation">
                 <X className="mr-2 h-4 w-4" />
                 Cancel
               </Button>
               <Button
                 onClick={handleCompleteReconciliation}
-                disabled={!transactions || updateTransactionMutation.isPending || difference !== "0.00" || completeReconciliationMutation.isPending}
+                disabled={!transactions || savingChanges || difference !== "0.00" || completeReconciliationMutation.isPending}
                 data-testid="button-complete-reconciliation"
               >
                 {completeReconciliationMutation.isPending ? (
@@ -708,7 +731,8 @@ export default function BankReconciliationPage() {
                   title={isCreditCard ? "Charges" : "Checks and Payments"}
                   transactions={unclearedOutgoing}
                   selectedTransactions={selectedTransactions}
-                  saving={updateTransactionMutation.isPending || completeReconciliationMutation.isPending}
+                  pendingIds={pendingIds}
+                  saving={completeReconciliationMutation.isPending}
                   onToggleCleared={handleToggleCleared}
                   onNavigate={setLocation}
                   isCleared={false}
@@ -717,7 +741,8 @@ export default function BankReconciliationPage() {
                   title={isCreditCard ? "Payments and Credits" : "Deposits and Other Credits"}
                   transactions={unclearedIncoming}
                   selectedTransactions={selectedTransactions}
-                  saving={updateTransactionMutation.isPending || completeReconciliationMutation.isPending}
+                  pendingIds={pendingIds}
+                  saving={completeReconciliationMutation.isPending}
                   onToggleCleared={handleToggleCleared}
                   onNavigate={setLocation}
                   isCleared={false}
@@ -737,7 +762,8 @@ export default function BankReconciliationPage() {
                   title={isCreditCard ? "Charges" : "Checks and Payments"}
                   transactions={clearedOutgoing}
                   selectedTransactions={selectedTransactions}
-                  saving={updateTransactionMutation.isPending || completeReconciliationMutation.isPending}
+                  pendingIds={pendingIds}
+                  saving={completeReconciliationMutation.isPending}
                   onToggleCleared={handleToggleCleared}
                   onNavigate={setLocation}
                   isCleared={true}
@@ -746,7 +772,8 @@ export default function BankReconciliationPage() {
                   title={isCreditCard ? "Payments and Credits" : "Deposits and Other Credits"}
                   transactions={clearedIncoming}
                   selectedTransactions={selectedTransactions}
-                  saving={updateTransactionMutation.isPending || completeReconciliationMutation.isPending}
+                  pendingIds={pendingIds}
+                  saving={completeReconciliationMutation.isPending}
                   onToggleCleared={handleToggleCleared}
                   onNavigate={setLocation}
                   isCleared={true}
@@ -801,7 +828,7 @@ export default function BankReconciliationPage() {
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setShowConfirmDialog(false)}>Cancel</Button>
-            <Button onClick={confirmComplete} disabled={completeReconciliationMutation.isPending} data-testid="button-confirm-complete">
+            <Button onClick={confirmComplete} disabled={savingChanges || difference !== "0.00" || completeReconciliationMutation.isPending} data-testid="button-confirm-complete">
               {completeReconciliationMutation.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
               Complete
             </Button>
