@@ -1,3 +1,4 @@
+import { isPurchaseAccount } from "@/lib/purchase-accounts";
 import { useState, useRef, useMemo, useEffect } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
@@ -584,18 +585,18 @@ export default function Expenses() {
     return type?.label || "Expense";
   };
 
-  const expenseAccounts = useMemo(() => accounts?.filter(a => a.accountType === "expense" && a.isActive), [accounts]);
+  const purchaseAccounts = useMemo(() => accounts?.filter(isPurchaseAccount), [accounts]);
   const activeVendors = useMemo(() => vendors?.filter(v => v.isActive), [vendors]);
   const activeClients = useMemo(() => clients?.filter(c => c.status === "active"), [clients]);
   const activeBankAccounts = useMemo(() => bankAccounts?.filter(b => b.isActive), [bankAccounts]);
 
   // Build hierarchical account list with parent accounts first, then children indented
   const hierarchicalAccounts = useMemo(() => {
-    if (!expenseAccounts) return [];
+    if (!purchaseAccounts) return [];
     
     // Separate parent accounts (no parentAccountId) and child accounts
-    const parentAccounts = expenseAccounts.filter(a => !a.parentAccountId);
-    const childAccounts = expenseAccounts.filter(a => a.parentAccountId);
+    const parentAccounts = purchaseAccounts.filter(a => !a.parentAccountId);
+    const childAccounts = purchaseAccounts.filter(a => a.parentAccountId);
     
     // Build hierarchical list
     const result: { account: Account; isChild: boolean }[] = [];
@@ -626,7 +627,7 @@ export default function Expenses() {
       });
     
     return result;
-  }, [expenseAccounts]);
+  }, [purchaseAccounts]);
 
   if (isLoading) {
     return (
@@ -765,7 +766,7 @@ export default function Expenses() {
                                 className={isChild ? "pl-8" : ""}
                                 data-testid={`select-option-account-${account.id}`}
                               >
-                                {isChild ? "└ " : ""}{account.code} - {account.name}
+                                {isChild ? "└ " : ""}{account.code} - {account.name}{account.accountType === "asset" ? " (Asset)" : ""}
                               </SelectItem>
                             ))}
                           </SelectContent>
