@@ -1,3 +1,4 @@
+import { billBalanceCents, billStatus } from "@shared/vendor-credits";
 import { BillCheckwriter, CheckPaymentActions } from "@/components/bill-checkwriter";
 import { useEffect } from "react";
 import { useQuery } from "@tanstack/react-query";
@@ -69,11 +70,11 @@ export default function BillDetail() {
     );
   }
 
-  const statusInfo = billStatusConfig[bill.status || "pending"] || { label: bill.status, variant: "outline" as const };
+  const statusInfo = billStatusConfig[billStatus(bill) || "pending"] || { label: bill.status, variant: "outline" as const };
   const subtotal = bill.items?.reduce((sum, item) => sum + parseFloat(item.amount || "0"), 0) || 0;
   const total = parseFloat(bill.total || "0");
   const amountPaid = parseFloat(bill.amountPaid || "0");
-  const balanceDue = parseFloat(bill.amountDue || "0");
+  const balanceDue = billBalanceCents(bill) / 100;
   const billDate = bill.billDate ? parseLocalDateFromISO(bill.billDate)! : new Date();
 
   return (
