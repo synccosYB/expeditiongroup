@@ -1,3 +1,4 @@
+import { isPurchaseAccount } from "@shared/purchase-accounts";
 import type { CheckRecord } from "@shared/checkwriter";
 import { CheckRecordActions } from "@/components/bill-checkwriter";
 import { useState, useEffect } from "react";
@@ -455,7 +456,7 @@ export default function BankRegister() {
   };
 
   const activeVendors = vendors?.filter(v => v.isActive);
-  const expenseAccounts = accounts?.filter(a => a.accountType === "expense" && a.isActive);
+  const purchaseAccounts = accounts?.filter(isPurchaseAccount);
   const revenueAccounts = accounts?.filter(a => a.accountType === "revenue" && a.isActive);
   const equityAccounts = accounts?.filter(a => a.accountType === "equity" && a.isActive);
   const otherBankAccounts = bankAccounts?.filter(b => b.id !== accountId && b.isActive);
@@ -569,7 +570,14 @@ export default function BankRegister() {
                     render={({ field }) => (
                       <FormItem>
                         <FormLabel>Type *</FormLabel>
-                        <Select onValueChange={field.onChange} value={field.value}>
+                        <Select onValueChange={(next) => {
+                          if (next !== field.value) {
+                            form.setValue("accountId", "");
+                            form.setValue("vendorId", "");
+                            form.setValue("transferToBankAccountId", "");
+                          }
+                          field.onChange(next);
+                        }} value={field.value}>
                           <FormControl>
                             <SelectTrigger data-testid="select-transaction-type">
                               <SelectValue placeholder="Select type" />
@@ -663,7 +671,7 @@ export default function BankRegister() {
                     </FormItem>
                   )}
                 />
-                {transactionType === "withdrawal" && (
+                {(transactionType === "withdrawal" || transactionType === "check") && (
                   <>
                     <FormField
                       control={form.control}
@@ -702,9 +710,9 @@ export default function BankRegister() {
                               </SelectTrigger>
                             </FormControl>
                             <SelectContent>
-                              {expenseAccounts?.map((account) => (
+                              {purchaseAccounts?.map((account) => (
                                 <SelectItem key={account.id} value={account.id.toString()}>
-                                  {account.code} - {account.name}
+                                  {account.code} - {account.name}{account.accountType === "asset" ? " (Asset)" : ""}
                                 </SelectItem>
                               ))}
                               {equityAccounts && equityAccounts.length > 0 && (
