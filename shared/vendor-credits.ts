@@ -91,3 +91,9 @@ export interface VendorCreditView {
     reference: string | null;
   }[];
 }
+
+export function billStatus(bill: Parameters<typeof billBalanceCents>[0] & { status: string | null }) {
+  if ((bill.status === "partial" || bill.status === "pending") &&
+      Number(bill.total) > 0 && billBalanceCents(bill) <= 0) return "paid";
+  return bill.status;
+}
