@@ -704,7 +704,7 @@ export default function Bills() {
   };
 
   const activeVendors = useMemo(() => vendors?.filter(v => v.isActive), [vendors]);
-  const expenseAccounts = useMemo(() => accounts?.filter(a => a.accountType === "expense" && a.isActive), [accounts]);
+  const billAccounts = useMemo(() => accounts?.filter(a => (a.accountType === "expense" || a.accountType === "asset") && a.isActive), [accounts]);
   const activeBankAccounts = useMemo(() => bankAccounts?.filter(a => a.isActive), [bankAccounts]);
   const activeClients = useMemo(() => clients?.filter(c => c.status === "active"), [clients]);
 
@@ -870,9 +870,9 @@ export default function Bills() {
                                   </SelectTrigger>
                                 </FormControl>
                                 <SelectContent>
-                                  {expenseAccounts?.map((account) => (
+                                  {billAccounts?.map((account) => (
                                     <SelectItem key={account.id} value={account.id.toString()}>
-                                      {account.name}
+                                      {account.accountType === "asset" ? `${account.code} – ${account.name} (Asset)` : account.name}
                                     </SelectItem>
                                   ))}
                                 </SelectContent>
