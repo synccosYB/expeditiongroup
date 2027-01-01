@@ -40,7 +40,7 @@ import { apiErrorMessage, apiRequest, queryClient, LIST_PAGE_REFETCH_INTERVAL_MS
 import { isUnauthorizedError } from "@/lib/authUtils";
 import type { Bill, BillItem, Vendor, Account, BillPaymentWithCredit, BankAccount, Client, Project } from "@shared/schema";
 import { moneyToCents } from "@shared/checkwriter";
-import { billBalanceCents, splitBillPayment } from "@shared/vendor-credits";
+import { billStatus, billBalanceCents, splitBillPayment } from "@shared/vendor-credits";
 import { Switch } from "@/components/ui/switch";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -686,14 +686,6 @@ export default function Bills() {
       style: "currency",
       currency: "USD",
     }).format(num);
-  };
-
-  // Use the same net amount as payment history, including applied credits.
-  // Preserve non-posted states and never reopen a stored paid bill here.
-  const billStatus = (bill: BillWithRelations) => {
-    if ((bill.status === "partial" || bill.status === "pending") &&
-        Number(bill.total) > 0 && billBalanceCents(bill) <= 0) return "paid";
-    return bill.status;
   };
 
   const getStatusBadge = (bill: BillWithRelations) => {
